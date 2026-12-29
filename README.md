@@ -12,17 +12,11 @@
 - Remove unwanted discovery sections, including recommended channels and channels you might "like".
 - Hide live gambling streams from followed channels.
 - Hide auto-playing front page streams to avoid bloat and noise.
-- Switch to [Classic KICK](#classic-kick) or turn off background gradients while keeping the modern layout.
+- Switch to **Classic KICK** or disable background gradients in the modern layout.
 - Customizable chat settings (size, spacing, weight, fonts etc.).
 - Chat statistics (messages per minute, active chatters, socket latency etc.)
 - Optionally keep recently deleted chat messages visible.
 - A download manager for downloading clips directly _without_ watermark.
-
-## Classic KICK
-
-Open **K+ → Visibility** and turn on **Classic KICK** for a compact header and sidebar, classic stream badges, a square-cornered player and a black background. Turn it off to return to the modern layout.
-
-To keep the modern layout without the glow on streams, the home page and category pages, enable **Disable background gradient** in the same panel.
 
 ## Download a clip
 
