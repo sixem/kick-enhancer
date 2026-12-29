@@ -13,6 +13,11 @@ export function observeOutsideSubtrees(
     new MutationObserver(listener),
 ): Dispose {
   const ids = new Set(excludedIds)
+  const escape = root.ownerDocument.defaultView?.CSS.escape
+  const selector =
+    escape && excludedIds.length
+      ? excludedIds.map((id) => `#${escape(id)}`).join(',')
+      : '[id]'
   const boundaries = new Set<Element>()
   const excluded = new Set<Element>()
   let stopped = false
@@ -87,9 +92,11 @@ export function observeOutsideSubtrees(
   function containsExcludedElement(node: Node) {
     if (node.nodeType !== 1) return false
     const element = node as Element
-    return (
-      ids.has(element.id) ||
-      [...element.querySelectorAll('[id]')].some((child) => ids.has(child.id))
+    if (ids.has(element.id)) return true
+    if (!element.childElementCount || !ids.size) return false
+    if (escape) return !!element.querySelector(selector)
+    return [...element.querySelectorAll(selector)].some((child) =>
+      ids.has(child.id),
     )
   }
 
@@ -97,7 +104,7 @@ export function observeOutsideSubtrees(
     observer.disconnect()
     boundaries.clear()
     excluded.clear()
-    for (const element of [root, ...root.querySelectorAll('[id]')]) {
+    for (const element of [root, ...root.querySelectorAll(selector)]) {
       if (!ids.has(element.id)) continue
       excluded.add(element)
       for (

@@ -1,7 +1,4 @@
-import {
-  copyBytesToArrayBuffer,
-  toWritableBufferSource,
-} from '../byteBuffers.ts'
+import { toBlobPart } from '../byteBuffers.ts'
 import { ClipDownloadError } from '../errors.ts'
 
 export type OutputSink = Readonly<{
@@ -11,107 +8,11 @@ export type OutputSink = Readonly<{
   write: (bytes: Uint8Array) => Promise<void>
 }>
 
-type WritableFileStreamLike = Readonly<{
-  abort: (reason?: unknown) => Promise<void>
-  close: () => Promise<void>
-  write: (data: BufferSource) => Promise<void>
-}>
-
-export type FileHandleLike = Readonly<{
-  createWritable: (
-    options?: Readonly<{
-      keepExistingData?: boolean
-      mode?: 'exclusive' | 'siloed'
-    }>,
-  ) => Promise<WritableFileStreamLike>
-  name: string
-}>
-
-export type SaveFilePicker = (
-  options: Readonly<{
-    excludeAcceptAllOption: boolean
-    suggestedName: string
-    types: readonly Readonly<{
-      accept: Readonly<Record<string, readonly string[]>>
-      description: string
-    }>[]
-  }>,
-) => Promise<FileHandleLike>
-
-export function getSaveFilePicker() {
-  const browserWindow = window as typeof window & {
-    showSaveFilePicker?: SaveFilePicker
-  }
-
-  return browserWindow.showSaveFilePicker?.bind(browserWindow)
-}
-
-export async function createFileSystemSink(
-  handle: FileHandleLike,
-): Promise<OutputSink> {
-  let writable: WritableFileStreamLike
-
-  try {
-    try {
-      writable = await handle.createWritable({
-        keepExistingData: false,
-        mode: 'exclusive',
-      })
-    } catch (error) {
-      if (!(error instanceof TypeError)) {
-        throw error
-      }
-
-      writable = await handle.createWritable({
-        keepExistingData: false,
-      })
-    }
-  } catch (error) {
-    throw new ClipDownloadError(
-      'file-access',
-      error instanceof DOMException && error.name === 'NotAllowedError'
-        ? 'Permission to write the selected file was denied.'
-        : 'The selected file could not be opened for writing.',
-    )
-  }
-
-  return {
-    abort: async (reason) => {
-      try {
-        await writable.abort(reason)
-      } catch {
-        // The stream may already be closed or aborted.
-      }
-    },
-    close: async () => {
-      try {
-        await writable.close()
-      } catch {
-        throw new ClipDownloadError(
-          'file-write',
-          'The MP4 file could not be finalized.',
-        )
-      }
-    },
-    filename: handle.name,
-    write: async (bytes) => {
-      try {
-        await writable.write(toWritableBufferSource(bytes))
-      } catch {
-        throw new ClipDownloadError(
-          'file-write',
-          'The MP4 file could not be written.',
-        )
-      }
-    },
-  }
-}
-
 export function createBlobSink(
   filename: string,
   triggerDownload: (blob: Blob, filename: string) => void = triggerBlobDownload,
 ): OutputSink {
-  let parts: BlobPart[] = []
+  let parts: Blob[] = []
   let closed = false
 
   return {
@@ -124,23 +25,35 @@ export function createBlobSink(
         return
       }
 
+      if (parts.length === 0) {
+        throw new ClipDownloadError('file-write', 'No video data was received.')
+      }
       const blob = new Blob(parts, {
         type: 'video/mp4',
       })
       parts = []
       closed = true
-      triggerDownload(blob, filename)
+      try {
+        triggerDownload(blob, filename)
+      } catch {
+        throw new ClipDownloadError(
+          'file-write',
+          'The browser could not start the MP4 download. Check your download permissions and retry.',
+        )
+      }
     },
     filename,
     write: async (bytes) => {
       if (closed) {
         throw new ClipDownloadError(
           'file-write',
-          'The memory-backed output is already closed.',
+          'This download has already ended.',
         )
       }
 
-      parts.push(copyBytesToArrayBuffer(bytes))
+      // Snapshot each chunk into browser-managed storage instead of holding
+      // a second full video in JavaScript buffers during finalization.
+      if (bytes.byteLength) parts.push(new Blob([toBlobPart(bytes)]))
     },
   }
 }
@@ -151,9 +64,12 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   anchor.download = filename
   anchor.href = url
   anchor.style.display = 'none'
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
-
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  try {
+    document.body.append(anchor)
+    anchor.click()
+  } finally {
+    anchor.remove()
+    // Let the browser claim the URL before releasing it.
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  }
 }

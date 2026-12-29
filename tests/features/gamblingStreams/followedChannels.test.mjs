@@ -348,3 +348,61 @@ test('replaces captured cursor pages without discarding other pages', () => {
   assert.equal(channels.update({ channels: [] }, 'next-cursor'), true)
   assert.equal(channels.has('second-page'), false)
 })
+
+test('modern sidebar follows live status, category slugs and recycled rows', (t) => {
+  const browser = new Window({ url: PAGE_URL })
+  t.after(() => browser.close())
+  const { document } = browser
+  const channels = new FollowedGamblingChannels()
+  channels.update({
+    channels: [
+      {
+        channel_slug: 'example',
+        category_slug: 'slots',
+        category_name: 'Localized',
+        is_live: true,
+      },
+      {
+        channel_slug: 'other',
+        category_slug: 'irl',
+        category_name: 'Slots & Casino',
+        is_live: true,
+      },
+    ],
+  })
+  assert.equal(channels.has('other'), false)
+  document.body.innerHTML = `
+    <section data-testid="following-channels">
+      <div data-testid="livestream-results-card">
+        <a data-testid="media-card-thumbnail" href="/example"></a>
+      </div>
+    </section>
+    <div id="sidebar-wrapper">
+      <a data-testid="sidebar-following-channel-1" href="/example">
+        <div data-scope="avatar" data-variant="live"></div>
+      </a>
+    </div>`
+  const link = document.querySelector('#sidebar-wrapper a')
+  const avatar = link.firstElementChild
+  const card = document.querySelector('[data-testid="livestream-results-card"]')
+  const hidden = (enabled = true) => {
+    reconcileGamblingSidebarRows(document, enabled, channels)
+    return link.hasAttribute(SIDEBAR_GAMBLING_ATTRIBUTE)
+  }
+  assert.equal(hidden(), true)
+  const category = document.createElement('a')
+  category.href = '/category/irl'
+  card.append(category)
+  assert.equal(hidden(), false)
+  category.href = '/category/slots'
+  assert.equal(hidden(), true)
+  avatar.dataset.variant = 'default'
+  assert.equal(hidden(), false)
+  avatar.dataset.variant = 'live'
+  assert.equal(hidden(), true)
+  link.dataset.testid = 'sidebar-recommended-channel-1'
+  assert.equal(hidden(), false)
+  link.dataset.testid = 'sidebar-following-channel-2'
+  assert.equal(hidden(), true)
+  assert.equal(hidden(false), false)
+})

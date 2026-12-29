@@ -1,5 +1,6 @@
 import { type Dispose } from '../../lifecycle.ts'
 import { type KickChatEvent } from '../chatStatistics/types.ts'
+import { isVisibleLiveChat } from '../shared/liveChat.ts'
 
 const CHATROOM_SELECTOR = '#channel-chatroom'
 const MESSAGES_SELECTOR = '#chatroom-messages'
@@ -83,6 +84,8 @@ export class DeletedMessagesController {
 
   #accept(event: KickChatEvent) {
     if (event.type === 'sessionEnded') {
+      // Keep the bounded text cache for reconnects, but release the page tree.
+      if (event.chatroomId === this.#activeChatroomId) this.#unbindSurface()
       return
     }
 
@@ -168,11 +171,7 @@ export class DeletedMessagesController {
       return
     }
 
-    this.#observer?.disconnect()
-    this.#pendingRows.clear()
-    this.#rowsByMessage.clear()
-    this.#messageByRow = new WeakMap()
-    removeRestoredMessages(this.#surface)
+    this.#unbindSurface()
     this.#chatroom = chatroom
     this.#surface = surface
 
@@ -304,19 +303,23 @@ export class DeletedMessagesController {
     reconcileDeletedMessageRow(row, this.#messages, entry)
   }
 
-  #reset() {
-    this.#stopEvents?.()
-    this.#stopEvents = undefined
+  #unbindSurface() {
     this.#observer?.disconnect()
-    this.#observer = undefined
-    removeRestoredMessages(this.#document)
+    removeRestoredMessages(this.#surface)
     this.#chatroom = null
     this.#surface = null
-    this.#activeChatroomId = null
-    this.#messages.clear()
     this.#pendingRows.clear()
     this.#rowsByMessage.clear()
     this.#messageByRow = new WeakMap()
+  }
+
+  #reset() {
+    this.#stopEvents?.()
+    this.#stopEvents = undefined
+    this.#unbindSurface()
+    this.#observer = undefined
+    this.#activeChatroomId = null
+    this.#messages.clear()
   }
 }
 
@@ -416,22 +419,17 @@ export function reconcileDeletedMessageRow(
 }
 
 function findChatTarget(ownerDocument: Document) {
-  let fallback: ChatTarget | null = null
   let visible: ChatTarget | null = null
 
   for (const chatroom of ownerDocument.querySelectorAll<HTMLElement>(
     CHATROOM_SELECTOR,
   )) {
+    if (!isVisibleLiveChat(chatroom)) continue
     const surface = chatroom.querySelector<HTMLElement>(MESSAGES_SELECTOR)
-    const target = { chatroom, surface }
-    fallback = target
-
-    if (isVisible(chatroom)) {
-      visible = target
-    }
+    visible = { chatroom, surface }
   }
 
-  return visible ?? fallback
+  return visible
 }
 
 function findNativeDeletedHost(row: HTMLElement) {
@@ -445,18 +443,6 @@ function findNativeDeletedHost(row: HTMLElement) {
   }
 
   return null
-}
-
-function isVisible(element: HTMLElement) {
-  if (typeof element.checkVisibility !== 'function') {
-    return true
-  }
-
-  try {
-    return element.checkVisibility()
-  } catch {
-    return true
-  }
 }
 
 function removeRestoredMessages(root: ParentNode | null) {

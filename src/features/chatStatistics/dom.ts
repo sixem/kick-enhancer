@@ -1,10 +1,15 @@
+import { CHAT_TOOLBAR_SELECTOR, isVisibleLiveChat } from '../shared/liveChat.ts'
+
 export type ChatStatisticsAnchors = Readonly<{
   eventStack: HTMLElement | null
-  title: HTMLElement
-}>
+}> &
+  (
+    | { title: HTMLElement; footer?: never }
+    | { title: null; footer: HTMLElement }
+  )
 
+export const NARROW_CHAT_QUERY = '(width < 64rem)'
 const CHATROOM_SELECTOR = '#channel-chatroom'
-export const LIVE_CHAT_MARKER_SELECTOR = '[data-testid="chat-input"]'
 const MESSAGES_SELECTOR = '#chatroom-messages'
 const TITLE_POSITION_CLASSES = [
   'absolute',
@@ -20,13 +25,7 @@ export function findChatStatisticsAnchors(
   for (const chatroom of ownerDocument.querySelectorAll<HTMLElement>(
     CHATROOM_SELECTOR,
   )) {
-    if (
-      chatroom.closest('[role="dialog"]') ||
-      !chatroom.querySelector(LIVE_CHAT_MARKER_SELECTOR) ||
-      !isVisible(chatroom)
-    ) {
-      continue
-    }
+    if (!isVisibleLiveChat(chatroom)) continue
 
     const anchors = findChatroomAnchors(chatroom)
 
@@ -43,8 +42,35 @@ export function findChatStatisticsAnchors(
 function findChatroomAnchors(
   chatroom: HTMLElement,
 ): ChatStatisticsAnchors | null {
-  let title: HTMLElement | undefined
+  const heading = chatroom.querySelector<HTMLElement>(
+    '[data-header="true"] > h2',
+  )
+  const title =
+    heading && !heading.closest(MESSAGES_SELECTOR)
+      ? heading
+      : findLegacyTitle(chatroom)
 
+  // KICK inserts suggestion panels between the event stack and the messages.
+  const messages = chatroom.querySelector<HTMLElement>(MESSAGES_SELECTOR)
+  const eventStack =
+    messages?.parentElement?.querySelector<HTMLElement>(
+      ':scope > .absolute.w-full > :first-child',
+    ) ?? null
+  if (title) return { eventStack, title }
+
+  // Narrow live chat omits the heading. Keep the trigger next to chat
+  // settings and only offer it when the statistics panel can open.
+  if (
+    !eventStack ||
+    !chatroom.ownerDocument.defaultView?.matchMedia(NARROW_CHAT_QUERY).matches
+  ) {
+    return null
+  }
+  const footer = chatroom.querySelector<HTMLElement>(CHAT_TOOLBAR_SELECTOR)
+  return footer ? { eventStack, title: null, footer } : null
+}
+
+function findLegacyTitle(chatroom: HTMLElement) {
   for (const candidate of chatroom.querySelectorAll<HTMLElement>('span')) {
     let matchesPosition = true
 
@@ -61,47 +87,9 @@ function findChatroomAnchors(
       header?.parentElement?.parentElement === chatroom
 
     if (matchesPosition && isNearChatroomRoot) {
-      title = candidate
-      break
+      return candidate
     }
   }
 
-  if (!title) {
-    return null
-  }
-
-  const messages = chatroom.querySelector<HTMLElement>(MESSAGES_SELECTOR)
-  const stackRoot = messages?.previousElementSibling
-  const eventStack =
-    stackRoot?.classList.contains('absolute') &&
-    stackRoot.classList.contains('w-full') &&
-    stackRoot.firstElementChild
-      ? (stackRoot.firstElementChild as HTMLElement)
-      : null
-
-  return {
-    eventStack,
-    title,
-  }
-}
-
-function isVisible(element: HTMLElement) {
-  for (
-    let current: Element | null = element;
-    current;
-    current = current.parentElement
-  ) {
-    if (
-      current.hasAttribute('hidden') ||
-      current.hasAttribute('inert') ||
-      current.getAttribute('aria-hidden') === 'true' ||
-      current.getAttribute('data-aria-hidden') === 'true'
-    ) {
-      return false
-    }
-  }
-
-  return (
-    typeof element.checkVisibility !== 'function' || element.checkVisibility()
-  )
+  return undefined
 }

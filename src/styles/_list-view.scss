@@ -6,8 +6,11 @@
   min-width: 0;
   min-height: 0;
   display: grid;
+  // Scroll the header and body together when the columns cannot shrink.
+  grid-template-columns: minmax(min-content, 1fr);
   grid-template-rows: 2rem minmax(0, 1fr);
-  overflow: hidden;
+  overflow: auto hidden;
+  scrollbar-width: thin;
   border: 1px solid tokens.$border;
   border-radius: tokens.$radius;
   background: tokens.$surface-raised;
@@ -27,6 +30,7 @@
 }
 
 .ke-list-view__header-group {
+  min-width: min-content;
   border-bottom: 1px solid tokens.$border;
   background: tokens.$control;
 }

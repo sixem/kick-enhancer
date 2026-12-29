@@ -1,0 +1,9 @@
+// Hide the decorative layers without touching player controls or thumbnail overlays.
+[data-page-background][aria-hidden='true'],
+[data-ambient-composition],
+[data-theatre-glow],
+[data-category-header] > div[aria-hidden='true']:has(img.blur-3xl),
+[data-testid='featured-leaderboards-section']
+  > div[aria-hidden='true']:has([class*='animate-leaderboard-glow']) {
+  display: none !important;
+}

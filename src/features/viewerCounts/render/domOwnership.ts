@@ -47,12 +47,12 @@ export class ViewerCountDomOwnership {
   }
 
   hideNativeCardLiveBadge(element: HTMLElement, slug: string) {
-    element.dataset.keNativeCardLiveHidden = slug
+    setDatasetValue(element, 'keNativeCardLiveHidden', slug)
   }
 
   hideNativeLiveLabel(element: HTMLElement, slug: string) {
     if (element.textContent?.trim().toLowerCase() === 'live') {
-      element.dataset.keNativeLiveHidden = slug
+      setDatasetValue(element, 'keNativeLiveHidden', slug)
     }
   }
 
@@ -62,11 +62,11 @@ export class ViewerCountDomOwnership {
     slug: string,
   ) {
     if (target === 'sidebar') {
-      element.dataset.keSidebarUptimeContainer = slug
+      setDatasetValue(element, 'keSidebarUptimeContainer', slug)
       return
     }
 
-    element.dataset.keTooltipUptimeContainer = slug
+    setDatasetValue(element, 'keTooltipUptimeContainer', slug)
   }
 
   removeCount(scope: ParentNode, target: string) {
@@ -79,10 +79,6 @@ export class ViewerCountDomOwnership {
 
   restoreNativeCardLiveBadge(element: HTMLElement | undefined) {
     element?.removeAttribute('data-ke-native-card-live-hidden')
-  }
-
-  restoreNativeLiveLabel(element: HTMLElement | undefined) {
-    element?.removeAttribute('data-ke-native-live-hidden')
   }
 
   updateCount(element: HTMLElement, state: CountElementState) {

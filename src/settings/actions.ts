@@ -105,6 +105,14 @@ export function setShowStreamUptime(visible: boolean) {
   return updateUiSetting('showStreamUptime', visible)
 }
 
+export function setClassicKick(enabled: boolean) {
+  return updateUiSetting('classicKick', enabled)
+}
+
+export function setDisableBackgroundGradient(disabled: boolean) {
+  return updateUiSetting('disableBackgroundGradient', disabled)
+}
+
 export function setHideChatLeaderboard(hidden: boolean) {
   return updateUiSetting('hideChatLeaderboard', hidden)
 }

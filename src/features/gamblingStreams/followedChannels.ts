@@ -1,3 +1,4 @@
+import { FOLLOWED_STREAMS_SELECTOR } from '../shared/following.ts'
 import {
   getChannelSlugFromPath,
   normalizeChannelSlug,
@@ -34,10 +35,11 @@ export class FollowedGamblingChannels {
       }
 
       seenChannelSlugs.add(channelSlug)
-      const shouldHide =
-        isLive && value.category_name === GAMBLING_CATEGORY_NAME
+      const gambling = value.category_slug
+        ? value.category_slug === 'slots'
+        : value.category_name === GAMBLING_CATEGORY_NAME
 
-      if (shouldHide) {
+      if (isLive && gambling) {
         pageChannelSlugs.add(channelSlug)
       }
     }
@@ -103,54 +105,55 @@ export function reconcileGamblingSidebarRows(
   hidden: boolean,
   capturedChannels: FollowedGamblingChannels,
 ) {
-  if (!hidden) {
-    for (const row of document.querySelectorAll(
-      `[${SIDEBAR_GAMBLING_ATTRIBUTE}]`,
+  // KICK can reuse a previously hidden row for a different sidebar section.
+  const stale = new Set(
+    document.querySelectorAll(
+      `#sidebar-wrapper [${SIDEBAR_GAMBLING_ATTRIBUTE}]`,
+    ),
+  )
+  if (hidden) {
+    const domChannelStates = getDomGamblingChannelStates(document)
+    for (const link of document.querySelectorAll<HTMLAnchorElement>(
+      `#sidebar-wrapper ${SIDEBAR_FOLLOWING_SELECTOR}`,
     )) {
-      row.removeAttribute(SIDEBAR_GAMBLING_ATTRIBUTE)
+      // The sidebar can go offline before the feed or Following grid updates.
+      if (link.querySelector('[data-scope="avatar"][data-variant="default"]'))
+        continue
+      const slug = getChannelSlug(link)
+      if (!slug) continue
+      const gambling =
+        domChannelStates.get(slug) ??
+        (capturedChannels.has(slug) ||
+          [...link.querySelectorAll('span')].some(
+            (span) => span.textContent?.trim() === GAMBLING_CATEGORY_NAME,
+          ))
+      if (gambling) {
+        const row = link.closest('button') ?? link
+        row.toggleAttribute(SIDEBAR_GAMBLING_ATTRIBUTE, true)
+        stale.delete(row)
+      }
     }
-
-    return
   }
 
-  const domChannelStates = getDomGamblingChannelStates(document)
-
-  for (const link of document.querySelectorAll<HTMLAnchorElement>(
-    SIDEBAR_FOLLOWING_SELECTOR,
-  )) {
-    const row = link.closest('button') ?? link
-    const channelSlug = getChannelSlug(link)
-    const domChannelState =
-      channelSlug === undefined ? undefined : domChannelStates.get(channelSlug)
-    const categoryIsVisible = [...link.querySelectorAll('span')].some(
-      (span) => span.textContent?.trim() === GAMBLING_CATEGORY_NAME,
-    )
-
-    row.toggleAttribute(
-      SIDEBAR_GAMBLING_ATTRIBUTE,
-      categoryIsVisible ||
-        (channelSlug !== undefined &&
-          (domChannelState ?? capturedChannels.has(channelSlug))),
-    )
-  }
+  for (const row of stale) row.removeAttribute(SIDEBAR_GAMBLING_ATTRIBUTE)
 }
 
 function getDomGamblingChannelStates(document: Document) {
   const channelStates = new Map<string, boolean>()
 
   for (const card of document.querySelectorAll<HTMLElement>(
-    '[data-testid="followed-livestreams"] ' +
-      '[data-testid="livestream-results-card"]',
+    `:is(${FOLLOWED_STREAMS_SELECTOR}) [data-testid="livestream-results-card"]`,
   )) {
     const channelLink = card.querySelector<HTMLAnchorElement>(
       'a[data-testid="media-card-thumbnail"]',
     )
     const channelSlug = channelLink && getChannelSlug(channelLink)
 
-    if (channelSlug) {
+    const category = card.querySelector('a[href^="/category/"]')
+    if (channelSlug && category) {
       channelStates.set(
         channelSlug,
-        card.querySelector('a[href="/category/slots"]') !== null,
+        category.getAttribute('href') === '/category/slots',
       )
     }
   }

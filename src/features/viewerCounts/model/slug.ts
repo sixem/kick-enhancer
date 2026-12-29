@@ -31,7 +31,7 @@ export function normalizeChannelSlug(value: unknown) {
   return normalized
 }
 
-export function getChannelSlugFromHref(href: string | null | undefined) {
+function getKickPath(href: string | null | undefined) {
   if (!href) {
     return undefined
   }
@@ -43,10 +43,21 @@ export function getChannelSlugFromHref(href: string | null | undefined) {
       return undefined
     }
 
-    return getChannelSlugFromPath(url.pathname)
+    return url.pathname
   } catch {
     return undefined
   }
+}
+
+export function getChannelSlugFromHref(href: string | null | undefined) {
+  const path = getKickPath(href)
+  return path ? getChannelSlugFromPath(path) : undefined
+}
+
+export function getVideoChannelSlug(href: string | null | undefined) {
+  const path = getKickPath(href)
+  const match = path && /^\/([^/]+)\/videos\/[^/]+\/?$/.exec(path)
+  return match ? normalizeChannelSlug(match[1]) : undefined
 }
 
 export function getChannelSlugFromPath(pathname: string) {

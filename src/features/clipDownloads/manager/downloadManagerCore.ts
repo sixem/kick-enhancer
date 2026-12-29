@@ -10,25 +10,17 @@ import {
   type MediaPlan,
   type MediaSummary,
 } from '../media/mediaTypes.ts'
-import type {
-  FileHandleLike,
-  OutputSink,
-  SaveFilePicker,
-} from './outputSinks.ts'
+import type { OutputSink } from './outputSinks.ts'
 import { toDisplayError } from '../errors.ts'
 
 export type DownloadJobStatus =
   | 'active'
-  | 'awaiting-destination'
   | 'cancelled'
-  | 'choosing-destination'
   | 'completed'
   | 'failed'
   | 'inspecting'
   | 'queued'
   | 'ready'
-
-export type SaveStrategy = 'file-system' | 'memory'
 
 type DownloadJobData = {
   acknowledged: boolean
@@ -53,7 +45,6 @@ type DownloadJobData = {
   phase?: DownloadProgress['phase'] | 'inspecting'
   processedBytes: number
   publishedAt?: number
-  saveStrategy?: SaveStrategy
   startedAt?: number
   status: DownloadJobStatus
   thumbnailUrl?: string
@@ -86,15 +77,14 @@ type JobRuntime = {
   abortController?: AbortController
   // Invalidates callbacks belonging to a cancelled or retried attempt.
   generation: number
+  downloadRequested?: boolean
   plan?: MediaPlan
   progressTimer?: ReturnType<typeof setTimeout>
-  saveStrategy?: SaveStrategy
   sink?: OutputSink
 }
 
 export type DownloadManagerDependencies = Readonly<{
   createBlobSink: (filename: string) => OutputSink
-  createFileSystemSink: (handle: FileHandleLike) => Promise<OutputSink>
   downloadMediaPlan: (
     plan: MediaPlan,
     sink: OutputSink,
@@ -103,7 +93,6 @@ export type DownloadManagerDependencies = Readonly<{
       onProgress: (progress: DownloadProgress) => void
     }>,
   ) => Promise<void>
-  getSaveFilePicker: () => SaveFilePicker | undefined
   inspectClip: (
     clipId: string,
     signal: AbortSignal,
@@ -123,15 +112,7 @@ const REMOVABLE_STATUSES = new Set<DownloadJobStatus>([
   ...TERMINAL_STATUSES,
   'ready',
 ])
-const ACTIVE_STATUSES = new Set<DownloadJobStatus>([
-  'active',
-  'choosing-destination',
-  'inspecting',
-])
-const ATTENTION_STATUSES = new Set<DownloadJobStatus>([
-  'awaiting-destination',
-  'ready',
-])
+const ACTIVE_STATUSES = new Set<DownloadJobStatus>(['active', 'inspecting'])
 const MAX_INSPECTIONS = 2
 const PROGRESS_INTERVAL_MS = 100
 const EMPTY_ACTIVITY_SUMMARY: DownloadActivitySummary = {
@@ -156,7 +137,7 @@ export function createDownloadManager(
   let snapshot: DownloadSnapshot = {
     jobs: [],
   }
-  // Destination selection owns the same single slot as the media transfer.
+  // Process one clip at a time to bound concurrent media buffers.
   let reservedMediaJobId: string | undefined
 
   function publish() {
@@ -191,12 +172,12 @@ export function createDownloadManager(
         activeCount += 1
       }
 
-      if (job.status === 'queued' || job.status === 'awaiting-destination') {
+      if (job.status === 'queued') {
         queuedCount += 1
       }
 
       if (
-        ATTENTION_STATUSES.has(job.status) ||
+        job.status === 'ready' ||
         (TERMINAL_STATUSES.has(job.status) && !job.acknowledged)
       ) {
         attention = true
@@ -302,7 +283,11 @@ export function createDownloadManager(
       }
 
       applyInspection(job, runtime, inspection)
-      publish()
+      if (runtime.downloadRequested) {
+        requestDownload(job.id)
+      } else {
+        publish()
+      }
     } catch (error) {
       if (!isCurrent(job.id, generation)) {
         return
@@ -328,11 +313,13 @@ export function createDownloadManager(
     inspection: ClipInspection,
   ) {
     const { metadata, plan } = inspection
-    const basename = createDefaultBasename({
-      channel: metadata.channel,
-      clipId: job.clipId,
-      title: metadata.title,
-    })
+    const basename = job.media
+      ? job.basename
+      : createDefaultBasename({
+          channel: metadata.channel,
+          clipId: job.clipId,
+          title: metadata.title,
+        })
     const media = summarizeMediaPlan(plan)
     runtime.plan = plan
     job.basename = basename
@@ -368,7 +355,7 @@ export function createDownloadManager(
     publish()
   }
 
-  function requestDownload(jobId: string, strategy: SaveStrategy) {
+  function requestDownload(jobId: string) {
     const job = jobs.get(jobId)
     const runtime = runtimes.get(jobId)
 
@@ -379,8 +366,7 @@ export function createDownloadManager(
     job.basename = sanitizeBasename(job.basename, job.clipId)
     job.filename = createMp4Filename(job.basename, job.clipId)
     job.error = undefined
-    job.saveStrategy = strategy
-    runtime.saveStrategy = strategy
+    runtime.downloadRequested = true
 
     if (reservedMediaJobId) {
       job.status = 'queued'
@@ -391,86 +377,7 @@ export function createDownloadManager(
 
     reservedMediaJobId = jobId
 
-    if (strategy === 'file-system') {
-      void chooseDestination(jobId)
-    } else {
-      void startReservedJob(jobId)
-    }
-  }
-
-  async function chooseDestination(jobId: string) {
-    const job = jobs.get(jobId)
-    const runtime = runtimes.get(jobId)
-
-    if (
-      !job ||
-      !runtime ||
-      reservedMediaJobId !== jobId ||
-      !runtime.plan ||
-      (job.status !== 'ready' && job.status !== 'awaiting-destination')
-    ) {
-      return
-    }
-
-    const picker = dependencies.getSaveFilePicker()
-
-    if (!picker) {
-      returnFileAccessToReady(
-        job,
-        'Direct file access is unavailable. Use the memory-backed download.',
-      )
-      releaseMediaSlot(jobId)
-      return
-    }
-
-    job.status = 'choosing-destination'
-    publish()
-
-    let handle: FileHandleLike
-
-    try {
-      const pickerPromise = picker({
-        excludeAcceptAllOption: true,
-        suggestedName: job.filename,
-        types: [
-          {
-            accept: {
-              'video/mp4': ['.mp4'],
-            },
-            description: 'MP4 video',
-          },
-        ],
-      })
-      handle = await pickerPromise
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') {
-        job.status = 'ready'
-        job.error = undefined
-      } else {
-        returnFileAccessToReady(
-          job,
-          'The file destination could not be selected. You can try again or use the memory-backed download.',
-        )
-      }
-
-      releaseMediaSlot(jobId)
-      return
-    }
-
-    if (reservedMediaJobId !== jobId || job.status !== 'choosing-destination') {
-      return
-    }
-
-    try {
-      runtime.sink = await dependencies.createFileSystemSink(handle)
-      job.filename = runtime.sink.filename
-    } catch (error) {
-      returnFileAccessToReady(job, toDisplayError(error).message)
-      releaseMediaSlot(jobId)
-      return
-    }
-
-    await startReservedJob(jobId)
+    void startReservedJob(jobId)
   }
 
   async function startReservedJob(jobId: string) {
@@ -481,12 +388,10 @@ export function createDownloadManager(
       return
     }
 
-    const sink = runtime.sink ?? dependencies.createBlobSink(job.filename)
     const abortController = new AbortController()
     const generation = runtime.generation + 1
     runtime.abortController = abortController
     runtime.generation = generation
-    runtime.sink = sink
     job.acknowledged = false
     job.completedAt = undefined
     job.completedSegments = 0
@@ -497,9 +402,11 @@ export function createDownloadManager(
     job.startedAt = dependencies.now()
     job.status = 'active'
     job.writtenBytes = 0
-    publish()
-
     try {
+      const sink = dependencies.createBlobSink(job.filename)
+      runtime.sink = sink
+      publish()
+      if (!isCurrent(jobId, generation)) return
       await dependencies.downloadMediaPlan(
         runtime.plan,
         sink,
@@ -510,6 +417,7 @@ export function createDownloadManager(
           },
         },
       )
+      if (!isCurrent(jobId, generation)) return
       await sink.close()
 
       if (!isCurrent(jobId, generation)) {
@@ -528,7 +436,8 @@ export function createDownloadManager(
         return
       }
 
-      await sink.abort(error)
+      await abortSink(runtime, error)
+      if (!isCurrent(jobId, generation)) return
       const displayError = toDisplayError(error)
       flushProgressTimer(runtime)
       job.completedAt = dependencies.now()
@@ -585,7 +494,7 @@ export function createDownloadManager(
     runtime.abortController?.abort(
       new DOMException('The operation was cancelled.', 'AbortError'),
     )
-    void runtime.sink?.abort('cancelled')
+    void abortSink(runtime, 'cancelled')
     flushProgressTimer(runtime)
     removeFromQueue(inspectionQueue, jobId)
     removeFromQueue(mediaQueue, jobId)
@@ -618,21 +527,17 @@ export function createDownloadManager(
     job.error = undefined
     job.fetchedBytes = 0
     job.processedBytes = 0
-    job.saveStrategy = undefined
     job.startedAt = undefined
     job.writtenBytes = 0
 
-    if (runtime.plan) {
-      job.phase = undefined
-      job.status = 'ready'
-      publish()
-    } else {
-      job.phase = 'inspecting'
-      job.status = 'inspecting'
-      inspectionQueue.push(jobId)
-      publish()
-      drainInspectionQueue()
-    }
+    // Refresh expiring media links, keeping the edited filename. A failed
+    // inspection must still wait for the user's first Download click.
+    runtime.plan = undefined
+    job.phase = 'inspecting'
+    job.status = 'inspecting'
+    inspectionQueue.push(jobId)
+    publish()
+    drainInspectionQueue()
   }
 
   function remove(jobId: string) {
@@ -717,32 +622,26 @@ export function createDownloadManager(
 
       reservedMediaJobId = jobId
 
-      if (runtime.saveStrategy === 'file-system') {
-        // A queued picker needs a fresh user gesture, so pause for its button.
-        job.status = 'awaiting-destination'
-        job.acknowledged = false
-      } else {
-        void startReservedJob(jobId)
-      }
-
+      void startReservedJob(jobId)
       return
     }
   }
 
-  function returnFileAccessToReady(job: MutableJob, message: string) {
-    job.error = {
-      code: 'file-access',
-      message,
+  async function abortSink(runtime: JobRuntime, reason: unknown) {
+    // Detach before awaiting so a simultaneous cancel cannot abort twice.
+    const sink = runtime.sink
+    runtime.sink = undefined
+    try {
+      await sink?.abort(reason)
+    } catch {
+      // Preserve the original failure and let the next queued job start.
     }
-    job.phase = undefined
-    job.status = 'ready'
-    job.acknowledged = false
   }
 
   function cleanupAttempt(runtime: JobRuntime) {
+    runtime.plan = undefined
     runtime.abortController = undefined
     runtime.sink = undefined
-    runtime.saveStrategy = undefined
   }
 
   function flushProgressTimer(runtime: JobRuntime) {
@@ -769,7 +668,6 @@ export function createDownloadManager(
   return {
     acknowledgeAttention,
     cancel,
-    chooseDestination,
     clearInactive,
     getActivitySummary,
     getSnapshot,

@@ -1,3 +1,5 @@
+import { RENDER_ELEMENT_SELECTOR } from './selectors.ts'
+
 const COMPACT_COUNT_PATTERN = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*[km]?$/i
 
 export function findStatusLabel(scope: ParentNode) {
@@ -5,18 +7,14 @@ export function findStatusLabel(scope: ParentNode) {
   let bestScore = 0
 
   for (const element of scope.querySelectorAll<HTMLElement>('span, p, div')) {
-    if (
-      element.closest('[data-ke-viewer-count], [data-ke-stream-uptime]') ||
-      element.querySelector('[data-ke-viewer-count], [data-ke-stream-uptime]')
-    ) {
-      continue
-    }
-
     const text = element.textContent?.trim() ?? ''
-
-    if (text.toLowerCase() !== 'live' && !isCompactCount(text)) {
+    if (text.toLowerCase() !== 'live' && !isCompactCount(text)) continue
+    if (
+      element.closest(RENDER_ELEMENT_SELECTOR) ||
+      (element.childElementCount &&
+        element.querySelector(RENDER_ELEMENT_SELECTOR))
+    )
       continue
-    }
 
     let score = element.childElementCount === 0 ? 2 : 1
     const parentText = element.parentElement?.textContent ?? ''

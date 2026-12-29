@@ -95,21 +95,23 @@ function installStyles() {
   document.documentElement.append(style)
 }
 
-function mountButton() {
+function mountButton(actions: HTMLElement | null) {
   if (mountedHost && !mountedHost.isConnected) {
     render(null, mountedHost)
     mountedHost = null
   }
 
-  if (document.getElementById(HOST_ID)) {
-    return
-  }
-
-  const actions = findTopNavActions()
-
   if (!actions) {
     return
   }
+
+  if (mountedHost) {
+    // Move the existing Preact tree so open settings survive a breakpoint change.
+    if (mountedHost.parentElement !== actions) actions.prepend(mountedHost)
+    return
+  }
+
+  if (document.getElementById(HOST_ID)) return
 
   const host = document.createElement('span')
   host.id = HOST_ID
@@ -123,31 +125,47 @@ function mountButton() {
 export function startTopNavButton(): Dispose {
   stopActiveFeature?.()
   installStyles()
-  mountButton()
+  let waitingForActions = false
+  function reconcile() {
+    // KICK can hide one header before mounting its replacement.
+    const actions = findTopNavActions()
+    waitingForActions = !actions
+    mountButton(actions)
+  }
+  reconcile()
 
   let mountScheduled = false
   let stopped = false
 
+  function scheduleMount() {
+    if (stopped || mountScheduled) return
+    mountScheduled = true
+    queueMicrotask(() => {
+      mountScheduled = false
+      if (!stopped) reconcile()
+    })
+  }
+
+  window.addEventListener('resize', scheduleMount)
+  window.addEventListener('load', scheduleMount)
+  document.addEventListener('visibilitychange', scheduleMount)
   const stopDomObserver = observeOutsideSubtrees(
     document.documentElement,
     ['channel-chatroom'],
-    { childList: true },
-    () => {
-      if (stopped || mountScheduled || document.getElementById(HOST_ID)) {
-        return
-      }
-
-      mountScheduled = true
-
-      // Let Kick finish replacing the navigation subtree before resolving the
-      // new anchor and mounting into it.
-      queueMicrotask(() => {
-        mountScheduled = false
-
-        if (!stopped) {
-          mountButton()
-        }
-      })
+    { childList: true, attributes: true, attributeFilter: ['data-state'] },
+    (records) => {
+      if (
+        waitingForActions ||
+        !mountedHost?.isConnected ||
+        records.some(
+          ({ attributeName, target }) =>
+            attributeName === 'data-state' &&
+            target instanceof Element &&
+            target.closest('#channel-content') &&
+            target.querySelector('[data-testid="channel-username"]'),
+        )
+      )
+        scheduleMount()
     },
   )
 
@@ -157,6 +175,9 @@ export function startTopNavButton(): Dispose {
     }
 
     stopped = true
+    window.removeEventListener('resize', scheduleMount)
+    window.removeEventListener('load', scheduleMount)
+    document.removeEventListener('visibilitychange', scheduleMount)
     stopDomObserver()
 
     const host = mountedHost ?? document.getElementById(HOST_ID)

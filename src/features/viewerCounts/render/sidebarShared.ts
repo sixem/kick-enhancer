@@ -1,4 +1,8 @@
-import { RENDER_ELEMENT_SELECTOR } from './selectors.ts'
+import { getCollapsedState } from '../../sidebarDom.ts'
+import {
+  RENDER_ELEMENT_SELECTOR,
+  SIDEBAR_RECOMMENDATION_SELECTOR,
+} from './selectors.ts'
 import { type ViewerCountRenderOptions } from './types.ts'
 
 export function isSidebarLinkHiddenByEnhancer(
@@ -7,7 +11,7 @@ export function isSidebarLinkHiddenByEnhancer(
 ) {
   if (
     options.hideRecommendedChannels &&
-    link.matches('a[data-testid^="sidebar-recommended-channel-"]')
+    link.matches(SIDEBAR_RECOMMENDATION_SELECTOR)
   ) {
     return true
   }
@@ -26,8 +30,12 @@ export function findSidebarTooltip(
     const describedElement = document.getElementById(id)
     const tooltip =
       describedElement?.closest<HTMLElement>(
+        '[data-scope="hover-card"][data-part="content"]',
+      ) ??
+      describedElement?.closest<HTMLElement>(
         '[data-radix-popper-content-wrapper]',
-      ) ?? describedElement?.closest<HTMLElement>('[role="tooltip"]')
+      ) ??
+      describedElement?.closest<HTMLElement>('[role="tooltip"]')
 
     if (tooltip && !tooltip.closest('#sidebar-wrapper')) {
       return tooltip
@@ -88,23 +96,7 @@ export function findTooltipHeadingRow(
 }
 
 export function isSidebarExpanded() {
-  const layout = document.querySelector<HTMLElement>(
-    '[data-sidebar][data-chat][data-theatre], [data-sidebar]',
-  )
-
-  if (layout?.getAttribute('data-sidebar') === 'false') {
-    return false
-  }
-
-  const toggle = document.querySelector<HTMLElement>(
-    'button[aria-controls="sidebar-wrapper"], ' +
-      'button[aria-label="Collapse sidebar"], ' +
-      'button[aria-label="Expand sidebar"], ' +
-      'button[data-testid="sidebar-collapse"], ' +
-      'button[data-testid="sidebar-expand"]',
-  )
-
-  return toggle?.getAttribute('aria-expanded') !== 'false'
+  return getCollapsedState() !== true
 }
 
 function getTooltipIds(sourceLink: HTMLAnchorElement) {

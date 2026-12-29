@@ -27,34 +27,21 @@ export function renderSidebarSurface(
   let viewerCounts = 0
 
   for (const link of sidebarLinks) {
-    const hidden = isSidebarLinkHiddenByEnhancer(link, options)
-    const slug = getChannelSlugFromHref(link.getAttribute('href'))
+    // Finalization removes previous badges from rows we no longer claim.
+    if (isSidebarLinkHiddenByEnhancer(link, options)) continue
     const statusLabel = findStatusLabel(link)
     const statusContainer = statusLabel?.parentElement
-    const canRender = Boolean(!hidden && slug && statusLabel && statusContainer)
-    const nativeCountVisible = isCompactCount(statusLabel?.textContent)
-    // Sidebar payloads can omit show_view_count. The rendered label is the
-    // reliable surface-level signal for whether KICK withheld the count.
+    if (!statusLabel || !statusContainer) continue
     const countEligible =
-      canRender && options.showHiddenViewerCounts && !nativeCountVisible
-    const uptimeEligible = canRender && uptimeEnabled
-    let stream: ReturnType<ViewerCountStore['get']>
+      options.showHiddenViewerCounts && !isCompactCount(statusLabel.textContent)
+    if (!countEligible && !uptimeEnabled) continue
+    const slug = getChannelSlugFromHref(link.getAttribute('href'))
+    if (!slug) continue
+    targetSlugs.add(slug)
+    const stream = store.get(slug)
+    if (!stream) continue
 
-    if ((countEligible || uptimeEligible) && slug) {
-      targetSlugs.add(slug)
-      stream = store.get(slug)
-    }
-
-    if (
-      !countEligible ||
-      !slug ||
-      !statusLabel ||
-      !statusContainer ||
-      !stream
-    ) {
-      ownership.removeCount(link, 'sidebar')
-      ownership.restoreNativeLiveLabel(statusLabel)
-    } else {
+    if (countEligible) {
       renderSidebarCount(
         ownership,
         link,
@@ -66,14 +53,7 @@ export function renderSidebarSurface(
       viewerCounts += 1
     }
 
-    if (
-      !uptimeEligible ||
-      !slug ||
-      !statusContainer ||
-      stream?.startedAt === undefined
-    ) {
-      ownership.removeUptime(link, 'sidebar')
-    } else {
+    if (uptimeEnabled && stream.startedAt !== undefined) {
       uptimes += renderSidebarUptime(
         ownership,
         link,

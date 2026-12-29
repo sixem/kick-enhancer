@@ -102,8 +102,6 @@
     color: tokens.$accent;
   }
 
-  &[data-status='awaiting-destination'],
-  &[data-status='choosing-destination'],
   &[data-status='inspecting'],
   &[data-status='queued'] {
     border-color: rgb(242 184 75 / 0.4);
@@ -325,13 +323,6 @@
   }
 }
 
-.ke-download-facts__secondary {
-  color: tokens.$text-muted;
-  font-size: inherit;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 .ke-download-ready,
 .ke-download-active,
 .ke-download-status {
@@ -348,22 +339,6 @@
 
 .ke-download-ready {
   align-items: end;
-
-  > .ke-form-field .ke-form-field__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
-
-  > .ke-download-message {
-    grid-column: 1 / -1;
-  }
 
   > .ke-download-actions {
     grid-column: 2;
@@ -395,14 +370,6 @@
 
   &.is-error {
     color: tokens.$danger;
-  }
-
-  &.is-warning {
-    padding: 0.65rem 0.75rem;
-    border: 1px solid #6c5528;
-    border-radius: tokens.$radius;
-    background: #19150d;
-    color: #f5c451;
   }
 }
 

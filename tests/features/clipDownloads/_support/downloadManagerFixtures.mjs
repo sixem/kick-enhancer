@@ -1,7 +1,6 @@
 export function createManagerDependencies(overrides = {}) {
   return {
     createBlobSink: (filename) => createFakeSink(filename),
-    createFileSystemSink: async (handle) => createFakeSink(handle.name),
     downloadMediaPlan: async (_plan, _sink, _signal, { onProgress }) => {
       onProgress({
         completedSegments: 1,
@@ -11,7 +10,6 @@ export function createManagerDependencies(overrides = {}) {
         writtenBytes: 100,
       })
     },
-    getSaveFilePicker: () => undefined,
     inspectClip: async (clipId) => inspectionFor(clipId),
     now: () => 1_000,
     ...overrides,
@@ -46,17 +44,6 @@ function createFakeSink(filename) {
     close: async () => undefined,
     filename,
     write: async () => undefined,
-  }
-}
-
-export function createFakeHandle(name) {
-  return {
-    createWritable: async () => ({
-      abort: async () => undefined,
-      close: async () => undefined,
-      write: async () => undefined,
-    }),
-    name,
   }
 }
 

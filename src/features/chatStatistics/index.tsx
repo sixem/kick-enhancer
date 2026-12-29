@@ -2,13 +2,14 @@ import { render } from 'preact'
 
 import { type Dispose } from '../../lifecycle'
 import { observeSetting } from '../../settings/settings'
+import { LIVE_CHAT_MARKER_SELECTOR } from '../shared/liveChat.ts'
 import { ChatStatisticsCard, ChatStatisticsTrigger } from './ChatStatisticsView'
 import { getChatStatisticsRuntime } from './runtime.ts'
 import { observeChatStatisticsDom } from './domObservation.ts'
 import styles from './chatStatistics.scss?inline'
 import {
   findChatStatisticsAnchors,
-  LIVE_CHAT_MARKER_SELECTOR,
+  NARROW_CHAT_QUERY,
   type ChatStatisticsAnchors,
 } from './dom'
 
@@ -126,16 +127,17 @@ function startStatisticsUi(): Dispose {
       titleHost = null
     }
 
-    anchors?.title.removeAttribute(NATIVE_TITLE_ATTRIBUTE)
+    anchors?.title?.removeAttribute(NATIVE_TITLE_ATTRIBUTE)
   }
 
-  const titleIsAttached = () =>
-    Boolean(
-      anchors?.title.isConnected &&
+  const titleIsAttached = () => {
+    if (!anchors || !titleHost?.isConnected) return false
+    if (anchors.footer) return titleHost.parentElement === anchors.footer
+    return (
       anchors.title.hasAttribute(NATIVE_TITLE_ATTRIBUTE) &&
-      titleHost?.isConnected &&
-      titleHost.previousElementSibling === anchors.title,
+      titleHost.previousElementSibling === anchors.title
     )
+  }
 
   const reconcile = () => {
     reconcileScheduled = false
@@ -148,16 +150,21 @@ function startStatisticsUi(): Dispose {
 
     if (
       nextAnchors?.title !== anchors?.title ||
+      nextAnchors?.footer !== anchors?.footer ||
       (nextAnchors && !titleIsAttached())
     ) {
       removeTitle()
       anchors = nextAnchors
 
       if (anchors) {
-        anchors.title.setAttribute(NATIVE_TITLE_ATTRIBUTE, '')
         titleHost = document.createElement('span')
         titleHost.id = TITLE_HOST_ID
-        anchors.title.after(titleHost)
+        if (anchors.footer) {
+          anchors.footer.prepend(titleHost)
+        } else {
+          anchors.title.setAttribute(NATIVE_TITLE_ATTRIBUTE, '')
+          anchors.title.after(titleHost)
+        }
       }
     } else {
       anchors = nextAnchors
@@ -246,6 +253,8 @@ function startStatisticsUi(): Dispose {
     scheduleReconcile()
   })
 
+  const narrow = window.matchMedia(NARROW_CHAT_QUERY)
+  narrow.addEventListener('change', scheduleReconcile)
   reconcile()
 
   return () => {
@@ -254,6 +263,7 @@ function startStatisticsUi(): Dispose {
     }
 
     stopped = true
+    narrow.removeEventListener('change', scheduleReconcile)
     stopDomObserver()
     stopSnapshots()
     panelOpen = false

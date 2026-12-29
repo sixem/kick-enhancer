@@ -62,7 +62,7 @@ test('can override either chat appearance value independently', () => {
   }
 })
 
-test('adds message dividers with measured emotes and full-row hover', () => {
+test('reserves only the emote height not covered by row padding and keeps full-row hover', () => {
   assert.equal(
     createChatAppearanceStyles({
       fontFamily: null,
@@ -73,7 +73,7 @@ test('adds message dividers with measured emotes and full-row hover', () => {
     }),
     [
       '#chatroom-messages > div > [data-index] [data-emote-id] {',
-      '  height: calc(var(--chatroom-font-size)*28/13);',
+      '  min-height: calc(var(--chatroom-font-size) * 28 / 13 - 2 * var(--chatroom-message-spacing, 4px));',
       '}',
       '',
       '#chatroom-messages > div > [data-index]::before {',
@@ -99,7 +99,7 @@ test('adds message dividers with measured emotes and full-row hover', () => {
       '    background: var(--neon-surface-highest, #232629);',
       '  }',
       '',
-      '  #chatroom-messages > div > [data-index] [class~="betterhover:group-hover:bg-surface-highest"] {',
+      '  #chatroom-messages > div > [data-index] :is([class~="betterhover:group-hover:bg-surface-highest"], [class~="betterhover:group-hover/message:bg-surface-bg-highest"], [class~="next:betterhover:group-hover/message:bg-state-hovered"]) {',
       '    background: transparent !important;',
       '    border-radius: 0;',
       '  }',
@@ -108,7 +108,7 @@ test('adds message dividers with measured emotes and full-row hover', () => {
   )
 })
 
-test('uses a fixed safe stack for a selected chat font', () => {
+test('scopes the selected font to messages, leaving statistics and controls alone', () => {
   assert.equal(
     createChatAppearanceStyles({
       fontFamily: 'trebuchet',
@@ -118,7 +118,7 @@ test('uses a fixed safe stack for a selected chat font', () => {
       messageSpacing: null,
     }),
     [
-      '#channel-chatroom {',
+      '#chatroom-messages {',
       '  font-family: "Trebuchet MS", Arial, sans-serif;',
       '}',
     ].join('\n'),

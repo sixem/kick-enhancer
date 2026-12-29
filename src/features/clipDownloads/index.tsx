@@ -1,3 +1,4 @@
+import { unsafeWindow } from '$'
 import { render } from 'preact'
 
 import { observeOutsideSubtrees } from '../../dom/observeOutsideSubtrees'
@@ -18,11 +19,14 @@ import { ClipDownloadAction } from './integration/ClipDownloadAction'
 import { DirectClipDownloadAction } from './integration/DirectClipDownloadAction'
 import { createClipCardReconciler } from './integration/clipCardReconciler'
 import styles from './integration/clipDownloads.scss?inline'
+import { createPopupAction, POPUP_SELECTOR } from './integration/clipPopup'
 import { DownloadCenter } from './ui/DownloadCenter'
 import centerStyles from './ui/downloadCenter.scss?inline'
-import { openDownloadCenterForClip } from './ui/downloadCenterController'
+import {
+  openDownloadCenter as showDownloadCenter,
+  openDownloadCenterForClip,
+} from './ui/downloadCenterController'
 
-export { openDownloadCenter } from './ui/downloadCenterController'
 export { useDownloadActivity } from './ui/useDownloads'
 
 const STYLE_ID = 'kick-enhancer-clip-download-styles'
@@ -36,8 +40,14 @@ const CHATROOM_MESSAGES_SELECTOR = '#chatroom-messages'
 const log = createLogger('clip-downloads')
 let stopActiveIntegration: Dispose | undefined
 
+export function openDownloadCenter() {
+  mountDownloadCenter()
+  showDownloadCenter()
+}
+
 function defaultSelectClip(clipId: string) {
   log.info('Manager opened', { clipId })
+  mountDownloadCenter()
   openDownloadCenterForClip(clipId)
 }
 
@@ -54,7 +64,15 @@ function installStyles() {
   document.documentElement.append(style)
 }
 
+// The userscript may start before body exists. Mount on first use and
+// release subscriptions if KICK replaced a previously mounted host.
+let centerHost: HTMLSpanElement | undefined
+
 function mountDownloadCenter() {
+  if (centerHost && !centerHost.isConnected) {
+    render(null, centerHost)
+    centerHost = undefined
+  }
   if (document.getElementById(CENTER_HOST_ID) || !document.body) {
     return
   }
@@ -62,6 +80,7 @@ function mountDownloadCenter() {
   const host = document.createElement('span')
   host.id = CENTER_HOST_ID
   host.className = 'ke-download-center-host'
+  centerHost = host
   document.body.append(host)
   render(<DownloadCenter />, host)
 }
@@ -73,10 +92,39 @@ export function startClipDownloadActions(
 
   let stopActionObserver: Dispose | undefined
   let actionsVisible = getSettings().ui.showClipDownloadButtons
-  let directActionClipId: string | undefined
   let directActionHost: HTMLSpanElement | undefined
   let lastUrl = window.location.href
   let stopped = false
+
+  const popupAction = createPopupAction(
+    unsafeWindow.document,
+    (host, clipId, select) => {
+      render(
+        <DirectClipDownloadAction clipId={clipId} onSelectClip={select} />,
+        host,
+      )
+      return () => render(null, host)
+    },
+    onSelectClip,
+  )
+
+  function renderCardAction(
+    host: HTMLSpanElement,
+    card: HTMLElement,
+    clipId: string,
+  ) {
+    render(
+      <ClipDownloadAction
+        clipId={clipId}
+        onSelectClip={() => {
+          if (!host.isConnected || !card.contains(host)) return
+          const current = getClipIdFromCard(card, window.location.origin)
+          if (current === clipId) onSelectClip(clipId)
+        }}
+      />,
+      host,
+    )
+  }
 
   const reconciler = createClipCardReconciler<
     HTMLElement,
@@ -99,11 +147,7 @@ export function startClipDownloadActions(
       host.setAttribute('data-ke-clip-download-host', '')
       container.append(host)
 
-      render(
-        <ClipDownloadAction clipId={clipId} onSelectClip={onSelectClip} />,
-        host,
-      )
-
+      renderCardAction(host, card, clipId)
       return host
     },
     resolve: (card) => {
@@ -125,12 +169,7 @@ export function startClipDownloadActions(
       render(null, host)
       host.remove()
     },
-    update: (host, { clipId }) => {
-      render(
-        <ClipDownloadAction clipId={clipId} onSelectClip={onSelectClip} />,
-        host,
-      )
-    },
+    update: (host, { card, clipId }) => renderCardAction(host, card, clipId),
   })
 
   const scheduler = createBatchedCardScheduler<HTMLElement | undefined>(
@@ -156,14 +195,12 @@ export function startClipDownloadActions(
 
     render(null, directActionHost)
     directActionHost.remove()
-    directActionClipId = undefined
     directActionHost = undefined
   }
 
   function reconcileDirectClipAction() {
     if (directActionHost && !directActionHost.isConnected) {
       render(null, directActionHost)
-      directActionClipId = undefined
       directActionHost = undefined
     }
 
@@ -180,20 +217,7 @@ export function startClipDownloadActions(
       return
     }
 
-    if (directActionHost && directActionHost.parentElement === container) {
-      if (directActionClipId !== clipId) {
-        render(
-          <DirectClipDownloadAction
-            clipId={clipId}
-            onSelectClip={onSelectClip}
-          />,
-          directActionHost,
-        )
-        directActionClipId = clipId
-      }
-
-      return
-    }
+    if (directActionHost?.parentElement === container) return
 
     removeDirectClipAction()
 
@@ -206,10 +230,20 @@ export function startClipDownloadActions(
     host.setAttribute('data-ke-direct-clip-download-host', '')
     anchor.after(host)
     render(
-      <DirectClipDownloadAction clipId={clipId} onSelectClip={onSelectClip} />,
+      <DirectClipDownloadAction
+        clipId={clipId}
+        onSelectClip={() => {
+          // The router can reuse the toolbar across standalone clips.
+          if (!host.isConnected || host !== directActionHost) return
+          const current = getClipIdFromHref(
+            window.location.href,
+            window.location.origin,
+          )
+          if (current) onSelectClip(current)
+        }}
+      />,
       host,
     )
-    directActionClipId = clipId
     directActionHost = host
   }
 
@@ -226,7 +260,9 @@ export function startClipDownloadActions(
       return
     }
 
-    enqueueClosestCard(node)
+    // The parent was already checked once for this entire mutation.
+    if (node.matches(CLIP_CARD_SELECTOR)) scheduler.enqueue(node as HTMLElement)
+    if (!node.childElementCount) return
 
     for (const card of node.querySelectorAll<HTMLElement>(CLIP_CARD_SELECTOR)) {
       scheduler.enqueue(card)
@@ -238,6 +274,7 @@ export function startClipDownloadActions(
     let directSurfaceChanged =
       currentUrl !== lastUrl ||
       Boolean(directActionHost && !directActionHost.isConnected)
+    let popupChanged = popupAction.disconnected()
     let shouldCleanDisconnectedActions = false
     lastUrl = currentUrl
 
@@ -252,6 +289,11 @@ export function startClipDownloadActions(
       }
 
       if (record.type === 'attributes') {
+        if (
+          record.attributeName === 'src' &&
+          !target?.matches('img[data-thumbnail]')
+        )
+          continue
         enqueueClosestCard(record.target as Element)
         directSurfaceChanged ||=
           target?.matches(DIRECT_ACTION_ANCHOR_SELECTOR) ?? false
@@ -259,9 +301,11 @@ export function startClipDownloadActions(
       }
 
       if (record.removedNodes.length > 0) {
-        shouldCleanDisconnectedActions = true
-
         for (const node of record.removedNodes) {
+          shouldCleanDisconnectedActions ||= nodeTouchesSelector(
+            node,
+            HOST_SELECTOR,
+          )
           directSurfaceChanged ||= nodeTouchesSelector(
             node,
             DIRECT_ACTION_ANCHOR_SELECTOR,
@@ -273,6 +317,10 @@ export function startClipDownloadActions(
 
       for (const node of record.addedNodes) {
         enqueueCardsFromSubtree(node)
+        popupChanged ||=
+          nodeTouchesSelector(node, POPUP_SELECTOR) ||
+          (Boolean(target?.closest(POPUP_SELECTOR)) &&
+            nodeTouchesSelector(node, 'video'))
         directSurfaceChanged ||= nodeTouchesSelector(
           node,
           DIRECT_ACTION_ANCHOR_SELECTOR,
@@ -284,12 +332,14 @@ export function startClipDownloadActions(
       scheduler.enqueue(undefined)
     }
 
+    if (popupChanged) popupAction.refresh()
     if (directSurfaceChanged) {
       reconcileDirectClipAction()
     }
   }
 
   function reconcileExistingActions() {
+    popupAction.refresh()
     reconcileDirectClipAction()
 
     for (const card of document.querySelectorAll<HTMLElement>(
@@ -314,7 +364,7 @@ export function startClipDownloadActions(
     stopActionObserver = observeOutsideSubtrees(
       document.documentElement,
       ['channel-chatroom'],
-      { attributeFilter: ['href'], attributes: true, childList: true },
+      { attributeFilter: ['href', 'src'], attributes: true, childList: true },
       handleMutations,
     )
   }
@@ -323,6 +373,7 @@ export function startClipDownloadActions(
     stopActionObserver?.()
     stopActionObserver = undefined
     reconciler.teardown()
+    popupAction.stop()
     removeDirectClipAction()
   }
 
@@ -332,7 +383,6 @@ export function startClipDownloadActions(
     }
 
     installStyles()
-    mountDownloadCenter()
     connectActionObserver()
   }
 
@@ -367,11 +417,10 @@ export function startClipDownloadActions(
     stopWatchingSettings?.()
     scheduler.cancel()
 
-    const centerHost = document.getElementById(CENTER_HOST_ID)
-
     if (centerHost) {
       render(null, centerHost)
       centerHost.remove()
+      centerHost = undefined
     }
 
     document.getElementById(STYLE_ID)?.remove()
@@ -388,6 +437,7 @@ export function startClipDownloadActions(
 function nodeTouchesSelector(node: Node, selector: string) {
   return (
     node instanceof Element &&
-    (node.matches(selector) || Boolean(node.querySelector(selector)))
+    (node.matches(selector) ||
+      (node.childElementCount > 0 && Boolean(node.querySelector(selector))))
   )
 }

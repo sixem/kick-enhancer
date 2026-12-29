@@ -4,7 +4,6 @@ import test from 'node:test'
 import { createDownloadManager } from '../../../src/features/clipDownloads/manager/downloadManagerCore.ts'
 import { waitFor } from '../../support/waitFor.mjs'
 import {
-  createFakeHandle,
   createManagerDependencies,
   deferred,
   inspectionFor,
@@ -66,8 +65,7 @@ test('limits inspections to two and reuses a non-terminal clip job', async () =>
   )
 })
 
-test('queues media FIFO and advances a Chromium job to user confirmation', async () => {
-  const pickerCalls = []
+test('starts queued clips automatically in order', async () => {
   const downloadRuns = []
   const manager = createDownloadManager(
     createManagerDependencies({
@@ -75,10 +73,6 @@ test('queues media FIFO and advances a Chromium job to user confirmation', async
         const pending = deferred()
         downloadRuns.push(pending)
         await pending.promise
-      },
-      getSaveFilePicker: () => (options) => {
-        pickerCalls.push(options)
-        return Promise.resolve(createFakeHandle(options.suggestedName))
       },
     }),
   )
@@ -92,31 +86,18 @@ test('queues media FIFO and advances a Chromium job to user confirmation', async
     'both clip inspections to complete',
   )
 
-  manager.requestDownload(firstId, 'memory')
-  manager.requestDownload(secondId, 'file-system')
+  manager.requestDownload(firstId)
+  manager.requestDownload(secondId)
   assert.equal(job(manager, firstId).status, 'active')
   assert.equal(job(manager, secondId).status, 'queued')
-  assert.equal(pickerCalls.length, 0)
 
   downloadRuns[0].resolve()
   await waitFor(
     () =>
       job(manager, firstId)?.status === 'completed' &&
-      job(manager, secondId)?.status === 'awaiting-destination',
-    'the first download to release the queued file-system job',
+      job(manager, secondId)?.status === 'active',
+    'the second download to start automatically',
   )
-  assert.equal(job(manager, firstId).status, 'completed')
-  assert.equal(job(manager, secondId).status, 'awaiting-destination')
-  assert.equal(pickerCalls.length, 0)
-
-  void manager.chooseDestination(secondId)
-  assert.equal(pickerCalls.length, 1)
-  await waitFor(
-    () => job(manager, secondId)?.status === 'active',
-    'the selected destination to start downloading',
-  )
-  assert.equal(job(manager, secondId).status, 'active')
-
   downloadRuns[1].resolve()
   await waitFor(
     () => job(manager, secondId)?.status === 'completed',
@@ -125,27 +106,59 @@ test('queues media FIFO and advances a Chromium job to user confirmation', async
   assert.equal(job(manager, secondId).status, 'completed')
 })
 
-test('picker dismissal returns a reserved job to ready', async () => {
+test('retry refreshes expired URLs and starts with the edited filename', async () => {
+  let attempt = 0
+  const runs = []
   const manager = createDownloadManager(
     createManagerDependencies({
-      getSaveFilePicker: () => () =>
-        Promise.reject(new DOMException('Dismissed', 'AbortError')),
+      inspectClip: async (id) => {
+        const inspection = inspectionFor(id)
+        inspection.plan.url += `?attempt=${++attempt}`
+        return inspection
+      },
+      downloadMediaPlan: async (plan, sink) => {
+        runs.push([plan.url, sink.filename])
+        if (runs.length === 1) throw new Error('expired')
+      },
     }),
   )
-  const jobId = manager.inspectClip('clip_one', 'https://kick.com/a')
+  const id = manager.inspectClip('clip_one', 'https://kick.com/a')
+  await waitFor(() => job(manager, id).status === 'ready', 'initial inspection')
+  manager.updateBasename(id, 'my clip.mp4')
+  manager.requestDownload(id)
   await waitFor(
-    () => job(manager, jobId)?.status === 'ready',
-    'the clip inspection to complete',
+    () => job(manager, id).status === 'failed',
+    'first transfer failure',
   )
+  manager.retry(id)
+  await waitFor(
+    () => job(manager, id).status === 'completed',
+    'retry completion',
+  )
+  assert.deepEqual(runs, [
+    ['https://clips.kick.com/test.mp4?attempt=1', 'my clip.mp4'],
+    ['https://clips.kick.com/test.mp4?attempt=2', 'my clip.mp4'],
+  ])
+})
 
-  manager.requestDownload(jobId, 'file-system')
-  assert.equal(job(manager, jobId).status, 'choosing-destination')
-  await waitFor(
-    () => job(manager, jobId)?.status === 'ready',
-    'picker dismissal to release the reserved job',
+test('retrying a failed inspection waits for Download before transferring', async () => {
+  let attempt = 0
+  const manager = createDownloadManager(
+    createManagerDependencies({
+      inspectClip: async (id) => {
+        if (!attempt++) throw new Error('offline')
+        return inspectionFor(id)
+      },
+      downloadMediaPlan: async () => assert.fail('unexpected download'),
+    }),
   )
-  assert.equal(job(manager, jobId).status, 'ready')
-  assert.equal(job(manager, jobId).error, undefined)
+  const id = manager.inspectClip('clip_one', 'https://kick.com/a')
+  await waitFor(
+    () => job(manager, id).status === 'failed',
+    'inspection failure',
+  )
+  manager.retry(id)
+  await waitFor(() => job(manager, id).status === 'ready', 'inspection retry')
 })
 
 test('cancelling queued work preserves the remainder of the queue', async () => {
@@ -168,7 +181,7 @@ test('cancelling queued work preserves the remainder of the queue', async () => 
   )
 
   for (const id of ids) {
-    manager.requestDownload(id, 'memory')
+    manager.requestDownload(id)
   }
 
   manager.cancel(ids[1])
@@ -202,8 +215,8 @@ test('clears inactive jobs while preserving in-progress work', async () => {
     'all clip inspections to complete',
   )
 
-  manager.requestDownload(ids[0], 'memory')
-  manager.requestDownload(ids[1], 'memory')
+  manager.requestDownload(ids[0])
+  manager.requestDownload(ids[1])
   manager.cancel(ids[3])
   manager.clearInactive()
 
@@ -287,7 +300,7 @@ test('caches published download and activity snapshots', async () => {
     ),
   )
 
-  manager.requestDownload(jobId, 'memory')
+  manager.requestDownload(jobId)
   assert.notEqual(manager.getActivitySummary(), readyActivity)
   assert.deepEqual(manager.getActivitySummary(), {
     activeCount: 1,
@@ -301,5 +314,72 @@ test('caches published download and activity snapshots', async () => {
   await waitFor(
     () => job(manager, jobId)?.status === 'completed',
     'the download to publish its completed snapshot',
+  )
+})
+
+test('a late failure cleanup cannot overwrite a successful retry', async () => {
+  const cleanup = deferred()
+  let aborts = 0
+  let attempts = 0
+  const manager = createDownloadManager(
+    createManagerDependencies({
+      createBlobSink: () => ({
+        abort() {
+          aborts++
+          return cleanup.promise
+        },
+        close: async () => {},
+      }),
+      downloadMediaPlan: async () => {
+        if (++attempts === 1) throw new Error('expired')
+      },
+    }),
+  )
+  const id = manager.inspectClip('clip_one', 'https://kick.com/a')
+  await waitFor(() => job(manager, id).status === 'ready', 'inspection')
+  manager.requestDownload(id)
+  await waitFor(() => aborts > 0, 'failure cleanup')
+  manager.cancel(id)
+  manager.retry(id)
+  await waitFor(() => job(manager, id).status === 'completed', 'retry')
+  cleanup.resolve()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(job(manager, id).status, 'completed')
+  assert.equal(aborts, 1)
+})
+
+test('a failed sink setup or cleanup releases the media queue', async () => {
+  let attempts = 0
+  const manager = createDownloadManager(
+    createManagerDependencies({
+      createBlobSink() {
+        if (++attempts === 1) throw new Error('storage unavailable')
+        return {
+          abort: async () => {
+            throw new Error('cleanup failed')
+          },
+          close: async () => {},
+        }
+      },
+      downloadMediaPlan: async () => {
+        if (attempts === 2) throw new Error('transfer failed')
+      },
+    }),
+  )
+  const ids = ['a', 'b', 'c'].map((id) =>
+    manager.inspectClip(`clip_${id}`, 'https://kick.com/a'),
+  )
+  await waitFor(
+    () => ids.every((id) => job(manager, id).status === 'ready'),
+    'inspections',
+  )
+  for (const id of ids) manager.requestDownload(id)
+  await waitFor(
+    () => job(manager, ids[2]).status === 'completed',
+    'the final queued job',
+  )
+  assert.deepEqual(
+    ids.map((id) => job(manager, id).status),
+    ['failed', 'failed', 'completed'],
   )
 })

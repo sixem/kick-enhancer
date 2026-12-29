@@ -1,7 +1,6 @@
 export type DownloadErrorCode =
   | 'cancelled'
   | 'clip-unavailable'
-  | 'file-access'
   | 'file-write'
   | 'inspection-blocked'
   | 'media-request'

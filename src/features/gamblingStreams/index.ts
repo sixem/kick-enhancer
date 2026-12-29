@@ -5,6 +5,7 @@ import { onDocumentElementReady } from '../../dom/onDocumentElementReady'
 import { type Dispose } from '../../lifecycle'
 import { observeSetting } from '../../settings/settings'
 import styles from './gamblingStreams.scss?inline'
+import { FOLLOWED_STREAMS_SELECTOR } from '../shared/following'
 import { applyStyleToggle } from '../shared/styleToggle'
 import {
   FollowedGamblingChannels,
@@ -14,7 +15,7 @@ import { handleFollowedChannelsCapture } from './followedChannelsCapture'
 
 const STYLE_ID = 'kick-enhancer-hide-gambling-streams'
 const GAMBLING_SURFACE_SELECTOR = [
-  '[data-testid="followed-livestreams"]',
+  FOLLOWED_STREAMS_SELECTOR,
   '#sidebar-wrapper',
 ].join(', ')
 const CHATROOM_MESSAGES_SELECTOR = '#chatroom-messages'
@@ -118,7 +119,7 @@ export function startGamblingStreamsVisibility(): Dispose {
       document.documentElement,
       ['channel-chatroom'],
       {
-        attributeFilter: ['data-testid', 'href'],
+        attributeFilter: ['data-testid', 'data-variant', 'href'],
         attributes: true,
         characterData: true,
         childList: true,

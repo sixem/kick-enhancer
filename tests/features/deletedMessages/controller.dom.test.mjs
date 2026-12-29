@@ -255,6 +255,44 @@ test('rebinds to the visible SPA chat surface before restoring', async () => {
   browser.close()
 })
 
+test('keeps live restorations out of clip dialogs, replay and hidden chat', async () => {
+  const browser = new Window()
+  const source = new FakeChatEventSource()
+  const doc = browser.document
+  const live = mountChatroom(doc)
+  const replay = mountChatroom(doc)
+  replay.parentElement.querySelector('[data-testid="chat-input"]').remove()
+  const dialog = doc.createElement('div')
+  dialog.setAttribute('role', 'dialog')
+  doc.body.append(dialog)
+  const clip = mountChatroom(doc)
+  dialog.append(clip.parentElement)
+  const hidden = mountChatroom(doc)
+  hidden.parentElement.setAttribute('aria-hidden', 'true')
+  for (const surface of [live, replay, clip, hidden]) {
+    surface.append(createDeletedRow(doc, 'message-1'))
+  }
+
+  const controller = new DeletedMessagesController(source, doc)
+  controller.setCapacity(50)
+  controller.setEnabled(true)
+  source.emit(message('message-1', 'live only', '1'))
+  source.emit(deletion('message-1', '1'))
+  await browser.happyDOM.waitUntilComplete()
+  assert.equal(
+    live.querySelector('.ke-restored-deleted-message')?.textContent,
+    'live only',
+  )
+  assert.equal(doc.querySelectorAll('.ke-restored-deleted-message').length, 1)
+
+  live.parentElement.remove()
+  source.emit(deletion('message-1', '1'))
+  await browser.happyDOM.waitUntilComplete()
+  assert.equal(doc.querySelector('.ke-restored-deleted-message'), null)
+  controller.dispose()
+  browser.close()
+})
+
 test('keeps visibility checks and mutation callbacks in the caller realm', () => {
   const browser = new Window()
   const source = new FakeChatEventSource()
@@ -517,7 +555,9 @@ function mountChatroom(ownerDocument) {
   const surface = ownerDocument.createElement('div')
   chatroom.id = 'channel-chatroom'
   surface.id = 'chatroom-messages'
-  chatroom.append(surface)
+  const input = ownerDocument.createElement('div')
+  input.dataset.testid = 'chat-input'
+  chatroom.append(surface, input)
   ownerDocument.body.append(chatroom)
   return surface
 }
@@ -594,3 +634,27 @@ function deletion(messageId, chatroomId) {
     type: 'messageDeleted',
   }
 }
+
+test('releases the old chat surface on session end and rebinds on reconnect', async (t) => {
+  const browser = new Window()
+  t.after(() => browser.close())
+  const source = new FakeChatEventSource()
+  const surface = mountChatroom(browser.document)
+  const controller = new DeletedMessagesController(source, browser.document)
+  controller.setCapacity(50)
+  controller.setEnabled(true)
+  source.emit(session('sessionStarted', '1'))
+  source.emit(message('message-1', 'cached', '1'))
+  source.emit(deletion('message-1', '1'))
+  source.emit(session('sessionEnded', '1'))
+  const row = createDeletedRow(browser.document, 'message-1')
+  surface.append(row)
+  await browser.happyDOM.waitUntilComplete()
+  assert.equal(row.querySelector('.ke-restored-deleted-message'), null)
+  source.emit(session('sessionStarted', '1'))
+  assert.equal(
+    row.querySelector('.ke-restored-deleted-message')?.textContent,
+    'cached',
+  )
+  controller.dispose()
+})

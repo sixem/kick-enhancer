@@ -29,6 +29,8 @@ export type Settings = Readonly<{
     showDeletedMessages: boolean
   }>
   ui: Readonly<{
+    classicKick: boolean
+    disableBackgroundGradient: boolean
     hideChatLeaderboard: boolean
     hideFollowingRecommendations: boolean
     hideGamblingStreams: boolean
@@ -79,6 +81,8 @@ export const DEFAULT_SETTINGS: Settings = {
     showDeletedMessages: false,
   },
   ui: {
+    classicKick: false,
+    disableBackgroundGradient: false,
     hideChatLeaderboard: false,
     hideFollowingRecommendations: false,
     hideGamblingStreams: false,
@@ -123,6 +127,8 @@ export function parseSettings(value: unknown): Settings {
       showDeletedMessages: chat.showDeletedMessages === true,
     },
     ui: {
+      classicKick: ui.classicKick === true,
+      disableBackgroundGradient: ui.disableBackgroundGradient === true,
       hideChatLeaderboard: ui.hideChatLeaderboard === true,
       hideFollowingRecommendations: ui.hideFollowingRecommendations === true,
       hideGamblingStreams: ui.hideGamblingStreams === true,
