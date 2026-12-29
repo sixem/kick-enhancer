@@ -229,3 +229,45 @@ function chatroomMarkup(title) {
     </div>
   `
 }
+
+test('finds the redesigned chat heading and skips the suggestion panels', () => {
+  const { document } = new Window()
+  document.body.innerHTML = `
+    <div id="channel-chatroom">
+      <div><div><div data-header="true"><h2>Chat</h2></div></div></div>
+      <div>
+        <div class="absolute w-full"><div id="events"></div></div>
+        <div id="chat-emote-suggestion-panel"><div inert></div></div>
+        <div id="chatroom-messages"></div>
+      </div>
+      <div data-testid="chat-input"></div>
+    </div>`
+  const anchors = findChatStatisticsAnchors(document)
+  assert.equal(anchors?.title.tagName, 'H2')
+  assert.equal(anchors?.eventStack?.id, 'events')
+})
+
+test('uses the narrow live chat toolbar without replacing any native controls', () => {
+  const window = new Window()
+  const { document } = window
+  document.body.innerHTML = `
+    <div id="channel-chatroom">
+      <div class="absolute w-full"><div id="events"></div></div>
+      <div id="chatroom-messages"></div>
+      <div id="chatroom-footer">
+        <div data-testid="chat-input"></div>
+        <div id="toolbar" class="ml-auto flex"><button class="ml-auto"></button></div>
+      </div>
+    </div>
+  `
+  window.happyDOM.setInnerWidth(1280)
+  assert.equal(findChatStatisticsAnchors(document), null)
+  window.happyDOM.setInnerWidth(390)
+  const anchors = findChatStatisticsAnchors(document)
+  assert.equal(anchors?.title, null)
+  assert.equal(anchors?.footer.id, 'toolbar')
+  assert.equal(anchors?.eventStack.id, 'events')
+
+  document.querySelector('[data-testid="chat-input"]').remove()
+  assert.equal(findChatStatisticsAnchors(document), null)
+})

@@ -15,6 +15,17 @@
   transform: translateX(-50%);
 }
 
+// The redesigned header lays out its title and controls in a flex row.
+[data-header='true'] > h2[data-ke-native-chat-title] {
+  display: none;
+}
+
+#chatroom-footer #kick-enhancer-chat-statistics-title,
+[data-header='true'] > #kick-enhancer-chat-statistics-title {
+  position: static;
+  transform: none;
+}
+
 .ke-chat-statistics-trigger,
 .ke-chat-statistics-card {
   .ke-animated-number {

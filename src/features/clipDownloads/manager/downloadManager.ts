@@ -1,10 +1,6 @@
 import { inspectClip } from '../media/inspection'
 import { downloadMediaPlan } from '../media/mediaPipeline'
-import {
-  createBlobSink,
-  createFileSystemSink,
-  getSaveFilePicker,
-} from './outputSinks'
+import { createBlobSink } from './outputSinks'
 import {
   createDownloadManager,
   type DownloadManagerDependencies,
@@ -15,14 +11,11 @@ export type {
   DownloadJobSnapshot,
   DownloadJobStatus,
   DownloadSnapshot,
-  SaveStrategy,
 } from './downloadManagerCore'
 
 const dependencies: DownloadManagerDependencies = {
   createBlobSink,
-  createFileSystemSink,
   downloadMediaPlan,
-  getSaveFilePicker,
   inspectClip,
   now: Date.now,
 }

@@ -12,9 +12,7 @@ import {
   downloadManager,
   type DownloadJobSnapshot,
 } from '../manager/downloadManager'
-import { getSaveFilePicker } from '../manager/outputSinks'
 
-const MEMORY_WARNING_BYTES = 128 * 1024 * 1024
 const CLIP_DATE_FORMATTER = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
   month: 'short',
@@ -145,30 +143,12 @@ export function DownloadJobDetail({ job, onRemove }: DownloadJobDetailProps) {
         </StatusPanel>
       ) : null}
 
-      {job.status === 'awaiting-destination' ? (
-        <StatusPanel message="This download is next. Choose its destination to start.">
-          <Button
-            className="ke-button--primary"
-            onClick={() => {
-              void downloadManager.chooseDestination(job.id)
-            }}
-          >
-            Choose file and start
-          </Button>
-          <Button onClick={() => downloadManager.cancel(job.id)}>Cancel</Button>
-        </StatusPanel>
-      ) : null}
-
-      {job.status === 'choosing-destination' ? (
-        <StatusPanel icon message="Waiting for a file destination…" />
-      ) : null}
-
       {job.status === 'active' ? <ActiveView job={job} /> : null}
 
       {job.status === 'completed' ? (
         <TerminalView
           job={job}
-          message={`Saved ${job.filename}`}
+          message={`Sent ${job.filename} to your browser’s downloads.`}
           onRemove={onRemove}
           primaryLabel="Download again"
         />
@@ -196,61 +176,26 @@ export function DownloadJobDetail({ job, onRemove }: DownloadJobDetailProps) {
 }
 
 function ReadyView({ job, onRemove }: DownloadJobDetailProps) {
-  const hasFilePicker = Boolean(getSaveFilePicker())
-  const isLargeFallback =
-    job.media?.sourceBytes !== undefined &&
-    job.media.sourceBytes >= MEMORY_WARNING_BYTES
-
   return (
     <form
       className="ke-download-ready"
       onSubmit={(event) => {
         event.preventDefault()
-        downloadManager.requestDownload(
-          job.id,
-          hasFilePicker ? 'file-system' : 'memory',
-        )
+        downloadManager.requestDownload(job.id)
       }}
     >
       <TextField
-        label="Output filename"
+        label="File name"
         maxLength={180}
         onValueChange={(value) => downloadManager.updateBasename(job.id, value)}
         suffix=".mp4"
         value={job.basename}
       />
 
-      {job.error ? (
-        <p className="ke-download-message is-error" role="alert">
-          {job.error.message}
-        </p>
-      ) : null}
-
-      {!hasFilePicker && isLargeFallback ? (
-        <p className="ke-download-message is-warning">
-          This browser must keep the final MP4 in memory. The clip is unusually
-          large, so close memory-heavy tabs before continuing.
-        </p>
-      ) : null}
-
-      {hasFilePicker ? (
-        <p className="ke-download-message">
-          If you select an existing file, the browser may clear it before
-          processing finishes.
-        </p>
-      ) : null}
-
       <div className="ke-download-actions">
         <Button className="ke-button--primary" type="submit">
-          Download
+          Download MP4
         </Button>
-        {hasFilePicker ? (
-          <Button
-            onClick={() => downloadManager.requestDownload(job.id, 'memory')}
-          >
-            Use memory download
-          </Button>
-        ) : null}
         <Button onClick={() => onRemove(job.id)}>Remove</Button>
       </div>
     </form>
@@ -336,11 +281,6 @@ function MediaFacts({ job }: Readonly<{ job: DownloadJobSnapshot }>) {
         <dt>Download size</dt>
         <dd>
           {media.sourceBytes ? formatBytes(media.sourceBytes) : 'Unknown'}
-          <span className="ke-download-facts__secondary">
-            {' '}
-            ({media.logicalSegmentCount}{' '}
-            {media.logicalSegmentCount === 1 ? 'segment' : 'segments'})
-          </span>
         </dd>
       </div>
       {job.viewCount !== undefined ? (

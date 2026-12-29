@@ -16,9 +16,6 @@ export function createChatAppearanceStyles({
   messageSpacing,
 }: ChatAppearanceValues) {
   const declarations = [
-    fontFamily === null
-      ? undefined
-      : `font-family: ${FONT_FAMILY_STACKS[fontFamily]};`,
     fontSize === null ? undefined : `--chatroom-font-size: ${fontSize}px;`,
     messageSpacing === null
       ? undefined
@@ -31,11 +28,19 @@ export function createChatAppearanceStyles({
     rules.push(`#channel-chatroom {\n  ${declarations.join('\n  ')}\n}`)
   }
 
+  if (fontFamily !== null) {
+    rules.push(
+      `#chatroom-messages {\n  font-family: ${FONT_FAMILY_STACKS[fontFamily]};\n}`,
+    )
+  }
+
+  // KICK centers the image over a shorter inline box. Count the row padding
+  // toward its height so dividers only reserve space the image still needs.
   if (messageDividers) {
     rules.push(
       [
         '#chatroom-messages > div > [data-index] [data-emote-id] {',
-        '  height: calc(var(--chatroom-font-size)*28/13);',
+        '  min-height: calc(var(--chatroom-font-size) * 28 / 13 - 2 * var(--chatroom-message-spacing, 4px));',
         '}',
         '',
         '#chatroom-messages > div > [data-index]::before {',
@@ -61,7 +66,7 @@ export function createChatAppearanceStyles({
         '    background: var(--neon-surface-highest, #232629);',
         '  }',
         '',
-        '  #chatroom-messages > div > [data-index] [class~="betterhover:group-hover:bg-surface-highest"] {',
+        '  #chatroom-messages > div > [data-index] :is([class~="betterhover:group-hover:bg-surface-highest"], [class~="betterhover:group-hover/message:bg-surface-bg-highest"], [class~="next:betterhover:group-hover/message:bg-state-hovered"]) {',
         '    background: transparent !important;',
         '    border-radius: 0;',
         '  }',

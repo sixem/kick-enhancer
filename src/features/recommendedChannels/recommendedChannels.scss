@@ -1,3 +1,16 @@
+// Hide the divider under Following only when the sections below it are hidden.
+#sidebar-wrapper section:has([data-testid^='sidebar-following-channel-'])
+  + [role='separator']:has(
+    ~ section [data-testid^='sidebar-recommended-channel-'],
+    ~ div [data-testid^='sidebar-similar-channel-']
+  ),
+// The Similar wrapper adds its own negative margin, even if its child is hidden.
+#sidebar-wrapper [role='separator'] + div:has(> div > section [data-testid^='sidebar-similar-channel-']),
+#sidebar-wrapper
+  div:has(> section:first-child [data-testid^='sidebar-similar-channel-']):has(
+    > section + [role='separator']:last-child
+  ),
+#sidebar-wrapper section:has([data-testid^='sidebar-similar-channel-']),
 #sidebar-wrapper section:has([data-testid^='sidebar-recommended-channel-']),
 #sidebar-wrapper
   section:has([data-testid^='sidebar-recommended-channel-'])

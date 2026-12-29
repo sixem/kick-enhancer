@@ -1,3 +1,6 @@
+import { onDocumentElementReady } from './dom/onDocumentElementReady'
+import { startBackgroundGradientVisibility } from './features/backgroundGradient'
+import { startClassicKick } from './features/classicKick'
 import { startChatAppearance } from './features/chatAppearance'
 import { startChatLeaderboardVisibility } from './features/chatLeaderboard'
 import {
@@ -26,17 +29,22 @@ import { startTopNavButton } from './ui/App'
 const log = createLogger('app')
 let stopFeatures: Dispose | undefined
 
-// Capture must be installed at document-start; waiting for settings I/O can
-// miss responses Kick consumes during its initial render.
-initializeViewerCountCapture()
-initializeGamblingStreamsCapture()
-initializeChatStatisticsCapture()
+// Some managers inject before <html> exists. Install the page hooks as
+// soon as they have a target, before settings I/O can delay capture.
+onDocumentElementReady(() => {
+  initializeViewerCountCapture()
+  initializeGamblingStreamsCapture()
+  initializeChatStatisticsCapture()
+  void start()
+})
 
 async function start() {
   await initializeSettings()
 
   stopFeatures?.()
   stopFeatures = composeDisposers(
+    startClassicKick(),
+    startBackgroundGradientVisibility(),
     startChatAppearance(),
     startChatLeaderboardVisibility(),
     startChatStatistics(),
@@ -53,5 +61,3 @@ async function start() {
 
   log.info('Ready')
 }
-
-void start()

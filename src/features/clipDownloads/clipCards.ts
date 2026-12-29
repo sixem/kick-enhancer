@@ -1,4 +1,5 @@
-export const CLIP_CARD_SELECTOR = '[data-testid="livestream-results-card"]'
+export const CLIP_CARD_SELECTOR =
+  '[data-testid="clips-card"], [data-testid="livestream-results-card"]'
 export const CLIP_MODAL_BUTTON_SELECTOR = 'button[aria-label="Open clip modal"]'
 export const CLIP_PERMALINK_SELECTOR = 'a[href*="/clips/clip_"]'
 
@@ -79,7 +80,34 @@ export function getClipIdFromCard(card: ClipCard, kickOrigin: string) {
     (link) => link.getAttribute('href'),
   )
 
-  return getUniqueClipId(hrefs, kickOrigin)
+  const thumbnailId = getThumbnailClipId(card)
+  if (!hrefs.length) return thumbnailId
+
+  // During a card swap the link and image can briefly reference different clips.
+  const linkId = getUniqueClipId(hrefs, kickOrigin)
+  return thumbnailId && linkId !== thumbnailId ? undefined : linkId
+}
+
+function getThumbnailClipId(card: ClipCard) {
+  // New cards open a modal without a permalink. Only use the public clip
+  // thumbnail path as an ID source, never as a download URL.
+  const thumbnails = card.querySelectorAll(
+    `${CLIP_MODAL_BUTTON_SELECTOR} img[data-thumbnail="true"][src]`,
+  )
+  if (thumbnails.length !== 1) return undefined
+
+  const src = thumbnails[0]?.getAttribute('src')
+  if (!src) return undefined
+  try {
+    const url = new URL(src)
+    if (url.origin !== 'https://clips.kick.com') return undefined
+    const id = /^\/clips\/[a-zA-Z0-9_-]+\/([^/]+)\/[^/]+$/.exec(
+      url.pathname,
+    )?.[1]
+    return id && isValidClipId(id) ? id : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export function activateClipDownload(

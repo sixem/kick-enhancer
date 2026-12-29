@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 import preact from '@preact/preset-vite'
 import { defineConfig, type Plugin } from 'vite'
@@ -26,6 +27,9 @@ export default defineConfig(({ mode }) => {
       cssMinify: readableBuild ? false : 'lightningcss',
       minify: readableBuild ? false : 'oxc',
       outDir: development ? '.dev' : greasyFork ? 'dist/greasyfork' : 'dist',
+    },
+    worker: {
+      plugins: () => [skipUnusedCaptionDecoder()],
     },
     plugins: [
       preact(),
@@ -88,6 +92,28 @@ export default defineConfig(({ mode }) => {
     ],
   }
 })
+
+// mux.js pulls both caption decoders into every TS pipeline. Only the
+// MP4 boxes are used here. Leave every other worker import untouched.
+function skipUnusedCaptionDecoder(): Plugin {
+  return {
+    name: 'kick-enhancer:mp4-only',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (
+        source === './caption-stream' &&
+        importer?.endsWith('/mux.js/cjs/m2ts/m2ts.js')
+      ) {
+        return fileURLToPath(
+          new URL(
+            './src/features/clipDownloads/media/captionSink.js',
+            import.meta.url,
+          ),
+        )
+      }
+    },
+  }
+}
 
 function readableInlineWorkerPlugin(): Plugin {
   return {

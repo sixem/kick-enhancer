@@ -22,7 +22,7 @@ export function ClipDownloadAction({
 
   return (
     <button
-      aria-label="Download source clip"
+      aria-label="Download clip as MP4"
       class="ke-clip-download-action"
       data-ke-clip-download
       onClick={(event) => activateClipDownload(event, clipId, onSelectClip)}

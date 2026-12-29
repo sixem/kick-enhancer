@@ -8,7 +8,9 @@ import {
   setChatFontWeight,
   setChatMessageDividers,
   setChatMessageSpacing,
+  setClassicKick,
   setDeletedMessageCacheSize,
+  setDisableBackgroundGradient,
   setHideChatLeaderboard,
   setHideFollowingRecommendations,
   setHideGamblingStreams,
@@ -132,7 +134,7 @@ export function ChatSettingsSection({
       />
       <hr className="ke-settings__divider" />
       <SelectBox
-        description="Change the typeface used throughout the chatroom."
+        description="Change the typeface used in the message list."
         label="Chat font"
         onValueChange={(value) => {
           void setChatFontFamily(
@@ -225,6 +227,22 @@ export function VisibilitySettingsSection({
   return (
     <div className="ke-settings">
       <Toggle
+        checked={settings.classicKick}
+        description="Use the compact header, sidebar, stream cards and chat, without the player glow."
+        label="Classic KICK"
+        onCheckedChange={(enabled) => {
+          void setClassicKick(enabled)
+        }}
+      />
+      <Toggle
+        checked={settings.disableBackgroundGradient}
+        description="Remove the glow on streams, the home page and category pages."
+        label="Disable background gradient"
+        onCheckedChange={(disabled) => {
+          void setDisableBackgroundGradient(disabled)
+        }}
+      />
+      <Toggle
         checked={settings.hideChatLeaderboard}
         description="Remove the gift and KICKs leaderboard above chat."
         label="Hide chat leaderboard"
@@ -258,7 +276,7 @@ export function VisibilitySettingsSection({
       />
       <Toggle
         checked={settings.hideRecommendedChannels}
-        description="Remove recommended channels and their controls from the sidebar."
+        description="Remove recommended and similar channels from the sidebar."
         label="Hide recommended channels"
         onCheckedChange={(hidden) => {
           void setHideRecommendedChannels(hidden)

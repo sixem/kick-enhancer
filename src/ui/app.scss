@@ -1,9 +1,17 @@
+@use '../styles/kick-theme';
 @use '../styles/about';
 @use '../styles/diagnostics';
 @use '../styles/tokens';
 
 .kick-enhancer-host {
   display: contents;
+}
+
+.flex-row > .kick-enhancer-host {
+  display: flex;
+  align-items: center;
+  order: 1;
+  margin-inline-start: auto;
 }
 
 .kick-enhancer-button {
@@ -108,4 +116,40 @@
   ) {
   border-radius: tokens.$badge-radius;
   background-color: tokens.$secondary-control;
+}
+
+html:is([data-theme='next'], [data-ke-classic]) {
+  [data-kick-enhancer='top-nav-button'] {
+    background: transparent;
+
+    &:hover::after {
+      background: var(--edge-color-state-hovered, #ffffff0d);
+    }
+
+    &:active::after {
+      background: var(--edge-color-state-pressed, #ffffff1a);
+    }
+  }
+}
+
+@include kick-theme.next {
+  [data-kick-enhancer='top-nav-button'] {
+    width: 3rem;
+    height: 3rem;
+    border-radius: var(--edge-radius-md, 0.5rem);
+
+    &:focus-visible {
+      outline-color: var(--edge-color-surface-fg-brand, #53fc18);
+    }
+
+    .kick-enhancer-button__icon {
+      width: 1.5rem;
+      height: 1.5rem;
+    }
+
+    @media (width < 64rem) {
+      width: 2.25rem;
+      height: 2.25rem;
+    }
+  }
 }

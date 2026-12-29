@@ -29,6 +29,8 @@ test('round-trips non-default settings without a compatibility warning', () => {
     },
     ui: {
       ...DEFAULT_SETTINGS.ui,
+      classicKick: true,
+      disableBackgroundGradient: true,
       hideChatLeaderboard: true,
     },
   }
@@ -70,6 +72,8 @@ test('imports older settings and defaults newer values', () => {
   )
 
   assert.equal(result.compatibilityWarning, true)
+  assert.equal(result.settings.ui.classicKick, false)
+  assert.equal(result.settings.ui.disableBackgroundGradient, false)
   assert.equal(result.settings.ui.hideChatLeaderboard, false)
   assert.equal(result.settings.ui.hideHomepageCarousel, true)
   assert.equal(result.settings.ui.showClipDownloadButtons, true)

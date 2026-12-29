@@ -17,6 +17,7 @@ type ModalProps = {
   initialFocusRef?: RefObject<HTMLElement>
   onRequestClose: () => void
   open: boolean
+  portalTarget?: HTMLElement
   title: string
 }
 
@@ -31,6 +32,7 @@ export function Modal({
   initialFocusRef,
   onRequestClose,
   open,
+  portalTarget,
   title,
 }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -121,6 +123,6 @@ export function Modal({
         {footer ? <footer className="ke-modal__footer">{footer}</footer> : null}
       </div>
     </dialog>,
-    document.body,
+    portalTarget ?? document.body,
   )
 }

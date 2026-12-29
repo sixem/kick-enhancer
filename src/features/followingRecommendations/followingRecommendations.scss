@@ -1,3 +1,9 @@
-[data-testid='following'] [data-testid='followed-livestreams'] + section {
+// Categories and Upcoming streams can now follow the channel list directly.
+[data-testid='following'] [data-testid='followed-livestreams'] + section,
+[data-testid='following']
+  [data-testid='following-channels']
+  ~ section:not([id]):has(> div:first-child > a[href='/browse']):has(
+    [data-testid='livestream-results-card']
+  ) {
   display: none !important;
 }

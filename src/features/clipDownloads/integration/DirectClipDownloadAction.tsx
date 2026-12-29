@@ -14,7 +14,7 @@ export function DirectClipDownloadAction({
   onSelectClip,
 }: DirectClipDownloadActionProps) {
   const tooltipId = useId()
-  const label = 'Download source clip (KICK Enhancer)'
+  const label = 'Download clip as MP4 (KICK Enhancer)'
 
   return (
     <>

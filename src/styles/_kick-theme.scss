@@ -1,0 +1,13 @@
+// Keep the existing rules as the fallback for older KICK pages and Classic mode.
+@mixin next {
+  html[data-theme='next']:not([data-ke-classic]) {
+    @content;
+  }
+}
+
+@mixin glass {
+  background: var(--edge-color-glass-bg-default, #090b0fa6);
+  color: var(--edge-color-glass-fg-default, #fff);
+  border-radius: var(--edge-radius-sm, 0.25rem);
+  backdrop-filter: blur(var(--edge-glass-frost, 8px));
+}

@@ -1,5 +1,6 @@
 export type SidebarHoverTarget = Readonly<{
   displayName: string
+  sourceTestId?: string
   slug: string
 }>
 

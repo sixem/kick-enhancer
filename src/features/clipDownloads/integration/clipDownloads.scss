@@ -1,3 +1,4 @@
+@use '../../../styles/kick-theme';
 @use '../../../styles/tokens';
 
 .ke-clip-download-host {
@@ -147,5 +148,110 @@
     height: 1.125rem;
     pointer-events: none;
     transition: none;
+  }
+}
+
+@include kick-theme.next {
+  .ke-clip-download-action {
+    @include kick-theme.glass;
+
+    top: 0.375rem;
+    right: 0.375rem;
+    height: 1.25rem;
+
+    // Match the views badge while keeping the original click target.
+    &::after {
+      position: absolute;
+      inset: -0.25rem 0;
+      content: '';
+    }
+
+    &__icon {
+      width: 0.875rem;
+      height: 0.875rem;
+    }
+
+    &:hover,
+    &:focus-visible {
+      background: var(--edge-color-surface-bg-lowest, #090b0f);
+      color: var(--edge-color-surface-fg-brand, #53fc18);
+    }
+  }
+
+  .ke-direct-clip-download-action {
+    height: 3rem;
+    padding-inline: 0.75rem;
+    gap: 0.375rem;
+    border-radius: var(--edge-radius-md, 0.5rem);
+    background: var(--edge-color-neutral-bg-default, #3a3d43);
+    color: var(--edge-color-neutral-fg-default, #fff);
+
+    &__icon,
+    &__brand {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
+
+    &:hover {
+      box-shadow: inset 0 0 0 3rem var(--edge-color-state-hovered, #ffffff0d);
+    }
+
+    @media (width < 64rem) {
+      height: 2.25rem;
+      padding-inline: 0.5rem;
+    }
+  }
+}
+
+// Leave room for Share and Report when the full clip toolbar cannot fit.
+@media (width < 26rem) {
+  .flex.w-full:has(> .flex > .contents > [data-ke-direct-clip-download-host]) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+
+    > .flex {
+      flex-basis: 100%;
+    }
+  }
+
+  [data-ke-direct-clip-download-host] .ke-direct-clip-download-action__brand {
+    display: none;
+  }
+}
+
+.ke-download-center {
+  // KICK disables pointer events on the page while its clip dialog is open.
+  pointer-events: auto;
+}
+
+[data-ke-popup-clip-download-host] .ke-direct-clip-download-action,
+html[data-theme='next']
+  [data-ke-popup-clip-download-host]
+  .ke-direct-clip-download-action {
+  height: 2rem;
+  padding-inline: 0.375rem;
+  gap: 0.125rem;
+
+  &__brand,
+  &__icon {
+    width: 1rem;
+    height: 1rem;
+  }
+}
+
+[data-ke-popup-clip-download-host='overlay'] {
+  .ke-direct-clip-download-action {
+    @include kick-theme.glass;
+  }
+
+  .ke-direct-clip-download-tooltip {
+    top: calc(100% + 0.5rem);
+    bottom: auto;
+
+    &::after {
+      top: auto;
+      bottom: 100%;
+      transform: rotate(180deg);
+    }
   }
 }

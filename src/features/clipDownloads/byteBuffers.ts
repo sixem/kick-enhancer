@@ -16,7 +16,7 @@ export function toTransferableArrayBuffer(bytes: Uint8Array) {
   return copyBytesToArrayBuffer(bytes)
 }
 
-export function toWritableBufferSource(bytes: Uint8Array): BufferSource {
+export function toBlobPart(bytes: Uint8Array): BufferSource {
   return bytes.buffer instanceof ArrayBuffer
     ? (bytes as Uint8Array<ArrayBuffer>)
     : copyBytesToArrayBuffer(bytes)

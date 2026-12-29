@@ -1,4 +1,5 @@
-import { getChannelSlugFromHref } from '../model/slug.ts'
+import { FOLLOWED_STREAMS_SELECTOR } from '../../shared/following.ts'
+import { getChannelSlugFromHref, getVideoChannelSlug } from '../model/slug.ts'
 import { type ViewerCountStore } from '../model/store.ts'
 import { formatStreamUptime } from '../model/uptime.ts'
 import { type ViewerCountDomOwnership } from './domOwnership.ts'
@@ -36,10 +37,20 @@ export function renderCardSurfaces(
     const thumbnail = card.querySelector<HTMLAnchorElement>(
       CARD_THUMBNAIL_SELECTOR,
     )
-    const slug = getChannelSlugFromHref(thumbnail?.getAttribute('href'))
-    const liveBadge = thumbnail ? findCardLiveBadge(thumbnail) : undefined
+    const href = thumbnail?.getAttribute('href')
+    const recording = card.dataset.testid === 'vods-card'
+    const slug = recording
+      ? getVideoChannelSlug(href)
+      : getChannelSlugFromHref(href)
+    const liveBadge =
+      thumbnail && !recording ? findCardLiveBadge(thumbnail) : undefined
 
-    if (!thumbnail || !slug || !liveBadge) {
+    // Redesigned cards put the live indicator and count outside the link.
+    const status = card.querySelector(
+      '[data-testid="live-status-dot"]',
+    )?.parentElement
+    const live = liveBadge || status || hasExternalLiveLabel(card)
+    if (!thumbnail || !slug || !live) {
       ownership.removeCount(card, 'card')
       ownership.removeUptime(card, 'card')
       continue
@@ -64,6 +75,7 @@ export function renderCardSurfaces(
     // determines whether a native count needs filling in, as in the sidebar.
     if (
       !options.showHiddenViewerCounts ||
+      isCompactCount(status?.textContent) ||
       hasNativeCardCount(thumbnail) ||
       !stream
     ) {
@@ -84,7 +96,10 @@ export function renderCardSurfaces(
     if (contentChanged || !element.querySelector(':scope > span')) {
       const count = document.createElement('span')
       count.textContent = formatViewerCount(stream.viewerCount)
-      element.replaceChildren(count, ' watching')
+      const suffix = document.createElement('span')
+      suffix.className = 'ke-viewer-count-card__suffix'
+      suffix.textContent = ' watching'
+      element.replaceChildren(count, suffix)
     }
 
     if (element.parentElement !== thumbnail) {
@@ -104,12 +119,12 @@ export function renderCardSurfaces(
 function renderCardUptime(
   ownership: ViewerCountDomOwnership,
   thumbnail: HTMLAnchorElement,
-  liveBadge: HTMLElement,
+  liveBadge: HTMLElement | undefined,
   slug: string,
   startedAt: number | undefined,
 ) {
   if (startedAt === undefined) {
-    ownership.restoreNativeCardLiveBadge(liveBadge)
+    if (liveBadge) ownership.restoreNativeCardLiveBadge(liveBadge)
     ownership.removeUptime(thumbnail, 'card')
     return 0
   }
@@ -117,7 +132,7 @@ function renderCardUptime(
   const uptime = formatStreamUptime(startedAt)
 
   if (!uptime) {
-    ownership.restoreNativeCardLiveBadge(liveBadge)
+    if (liveBadge) ownership.restoreNativeCardLiveBadge(liveBadge)
     ownership.removeUptime(thumbnail, 'card')
     return 0
   }
@@ -133,7 +148,7 @@ function renderCardUptime(
     target: 'card',
     text: uptime,
   })
-  ownership.hideNativeCardLiveBadge(liveBadge, slug)
+  if (liveBadge) ownership.hideNativeCardLiveBadge(liveBadge, slug)
 
   if (element.parentElement !== thumbnail) {
     thumbnail.append(element)
@@ -174,6 +189,14 @@ function hasNativeCardCount(thumbnail: HTMLElement) {
   return false
 }
 
+function hasExternalLiveLabel(card: HTMLElement) {
+  // With hidden counts the whole dot/count pair becomes a plain LIVE label.
+  for (const label of card.querySelectorAll('[data-nosnippet] > span')) {
+    if (label.textContent?.trim().toLowerCase() === 'live') return true
+  }
+  return false
+}
+
 function findCardLiveBadge(thumbnail: HTMLElement) {
   for (const element of thumbnail.querySelectorAll<HTMLElement>('div, span')) {
     if (
@@ -194,7 +217,7 @@ function isCardHiddenByEnhancer(
 ) {
   if (
     options.hideGamblingStreams &&
-    card.closest('[data-testid="followed-livestreams"]') &&
+    card.closest(FOLLOWED_STREAMS_SELECTOR) &&
     card.querySelector('a[href="/category/slots"]')
   ) {
     return true
@@ -202,7 +225,9 @@ function isCardHiddenByEnhancer(
 
   return Boolean(
     options.hideFollowingRecommendations &&
-    card.closest('[data-testid="following"]') &&
-    !card.closest('[data-testid="followed-livestreams"]'),
+    card.closest(
+      '[data-testid="following"] [data-testid="followed-livestreams"] + section, ' +
+        '[data-testid="following"] [data-testid="following-channels"] ~ section:not([id]):has(> div:first-child > a[href="/browse"])',
+    ),
   )
 }

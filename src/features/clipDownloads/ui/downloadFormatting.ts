@@ -4,9 +4,7 @@ import type { DownloadJobSnapshot } from '../manager/downloadManager.ts'
 export function formatStatus(job: DownloadJobSnapshot) {
   const labels: Record<DownloadJobSnapshot['status'], string> = {
     active: formatPhase(job.phase),
-    'awaiting-destination': 'Choose file',
     cancelled: 'Cancelled',
-    'choosing-destination': 'Choosing file',
     completed: 'Completed',
     failed: 'Failed',
     inspecting: 'Inspecting',

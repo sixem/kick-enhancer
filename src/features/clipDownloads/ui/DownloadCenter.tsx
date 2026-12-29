@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 
 import icon from '../../../assets/icon.png?inline'
 import { ListView, type ListViewColumn } from '../../../components/ListView'
@@ -11,6 +11,10 @@ import {
   minimizeDownloadCenter,
 } from './downloadCenterController'
 import { formatBytes, formatDuration, formatStatus } from './downloadFormatting'
+import {
+  getDownloadPortal,
+  watchDownloadPortal,
+} from '../integration/clipPopup'
 import { DownloadJobDetail } from './DownloadJobDetail'
 import {
   downloadManager,
@@ -96,10 +100,29 @@ function closeDownloadCenterIfEmpty() {
 
 export function DownloadCenter() {
   const center = useDownloadCenter()
+  const portalTarget = useMemo(
+    () => (center.open ? getDownloadPortal(document) : undefined),
+    [center.open],
+  )
+  useEffect(() => {
+    if (!portalTarget) return
+    const stopWatching = watchDownloadPortal(
+      portalTarget,
+      minimizeDownloadCenter,
+    )
+    // Let the native dialog handle Escape before KICK's document listener.
+    const keepEscapeLocal = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') event.stopPropagation()
+    }
+    window.addEventListener('keydown', keepEscapeLocal, true)
+    return () => {
+      stopWatching()
+      window.removeEventListener('keydown', keepEscapeLocal, true)
+    }
+  }, [portalTarget])
   const { activeCount } = useDownloadActivity()
   const { jobs } = useDownloads()
   const [activeTab, setActiveTab] = useState('selected')
-  const listedJobs = jobs.filter((job) => job.media !== undefined)
   const focusedJob =
     jobs.find(({ id }) => id === center.focusedJobId) ?? jobs.at(-1)
 
@@ -129,7 +152,7 @@ export function DownloadCenter() {
     <Modal
       className="ke-workspace-modal ke-download-center"
       closeLabel="Close Download Manager"
-      description="Manage clip downloads."
+      description="Clips save as MP4 files using your browser’s download settings."
       footer={
         <>
           <Button disabled={!hasInactive} onClick={clearInactiveDownloads}>
@@ -146,6 +169,7 @@ export function DownloadCenter() {
       icon={icon}
       onRequestClose={minimizeDownloadCenter}
       open={center.open}
+      portalTarget={portalTarget}
       title="Download Manager"
     >
       <Tabs
@@ -171,7 +195,7 @@ export function DownloadCenter() {
             content: (
               <DownloadQueue
                 focusedJobId={focusedJob?.id}
-                jobs={listedJobs}
+                jobs={jobs}
                 onSelect={(jobId) => {
                   focusDownloadJob(jobId)
                   setActiveTab('selected')

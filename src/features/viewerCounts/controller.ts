@@ -19,6 +19,7 @@ import {
   type SidebarHoverTarget,
   type ViewerCountRenderResult,
 } from './render'
+import { touchesViewerSurface } from './render/mutations'
 import { SIDEBAR_LINK_SELECTOR } from './render/selectors'
 import styles from './viewerCounts.scss?inline'
 
@@ -48,6 +49,7 @@ let renderDeadline = Number.POSITIVE_INFINITY
 let renderReason = ''
 let renderTimer: number | undefined
 let sidebarHoverTarget: SidebarHoverTarget | undefined
+let desktopLayout: MediaQueryList | undefined
 let streamUptimeEnabled = false
 let stopActiveFeature: Dispose | undefined
 let stopWatchingSettings: Dispose | undefined
@@ -147,6 +149,10 @@ function cancelFeatureActivation() {
   cancelDomReady = undefined
 }
 
+function handleLayoutChange() {
+  scheduleRender('layout', 0)
+}
+
 function activateFeatureDom() {
   if (!featureEnabled || domFeatureActive || !document.documentElement) {
     return
@@ -159,6 +165,8 @@ function activateFeatureDom() {
   acquisition.start()
   installDomObserver()
   installRouteObserver()
+  desktopLayout = window.matchMedia('(min-width: 64rem)')
+  desktopLayout.addEventListener('change', handleLayoutChange)
   document.addEventListener('pointerover', handleSidebarHover, true)
   document.addEventListener('pointerout', handleSidebarHoverEnd, true)
   document.addEventListener('focusin', handleSidebarHover, true)
@@ -181,6 +189,8 @@ function deactivateFeatureDom() {
   stopDomObserver?.()
   stopDomObserver = undefined
   uninstallRouteObserver()
+  desktopLayout?.removeEventListener('change', handleLayoutChange)
+  desktopLayout = undefined
   document.removeEventListener('pointerover', handleSidebarHover, true)
   document.removeEventListener('pointerout', handleSidebarHoverEnd, true)
   document.removeEventListener('focusin', handleSidebarHover, true)
@@ -297,7 +307,7 @@ function installDomObserver() {
     document.documentElement,
     ['channel-chatroom'],
     {
-      attributeFilter: ['data-sidebar', 'data-testid', 'href'],
+      attributeFilter: ['data-sidebar', 'data-testid', 'data-variant', 'href'],
       attributes: true,
       characterData: true,
       childList: true,
@@ -306,7 +316,11 @@ function installDomObserver() {
       if (window.location.href !== lastUrl) {
         handleRouteChange()
       }
-      if (mutations.some((mutation) => !isIgnoredMutation(mutation))) {
+      if (
+        mutations.some((mutation) =>
+          touchesViewerSurface(mutation, !!sidebarHoverTarget),
+        )
+      ) {
         scheduleRender('mutation')
       }
     },
@@ -405,6 +419,12 @@ function handleSidebarHover(event: Event) {
     return
   }
 
+  if (
+    sidebarHoverTarget?.slug === slug &&
+    sidebarHoverTarget.sourceTestId === link.dataset.testid
+  )
+    return
+
   const displayName =
     link.querySelector<HTMLImageElement>('img[alt]')?.alt.trim() ||
     findSidebarDisplayName(link)
@@ -415,6 +435,7 @@ function handleSidebarHover(event: Event) {
 
   sidebarHoverTarget = {
     displayName,
+    sourceTestId: link.dataset.testid,
     slug,
   }
   scheduleRender('sidebar-hover', 0)
@@ -530,34 +551,4 @@ function handleRouteChange() {
   log.debug('Route changed', {
     pathname: window.location.pathname,
   })
-}
-
-function isIgnoredMutation(mutation: MutationRecord) {
-  const target =
-    mutation.target instanceof Element
-      ? mutation.target
-      : mutation.target.parentElement
-
-  if (
-    target?.closest(
-      '#chatroom-messages, #channel-chatroom, ' +
-        '[data-ke-viewer-count], [data-ke-stream-uptime]',
-    )
-  ) {
-    return true
-  }
-
-  const changedNodes = [...mutation.addedNodes, ...mutation.removedNodes]
-
-  return (
-    changedNodes.length > 0 &&
-    changedNodes.every(
-      (node) =>
-        node instanceof Element &&
-        (node.matches('[data-ke-viewer-count], [data-ke-stream-uptime]') ||
-          Boolean(
-            node.closest('[data-ke-viewer-count], [data-ke-stream-uptime]'),
-          )),
-    )
-  )
 }

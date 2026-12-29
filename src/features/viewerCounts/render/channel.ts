@@ -1,5 +1,9 @@
 import { renderAnimatedNumber } from '../../../components/numberReel.ts'
-import { getChannelSlugFromPath } from '../model/slug.ts'
+import {
+  getChannelSlugFromHref,
+  getChannelSlugFromPath,
+  normalizeChannelSlug,
+} from '../model/slug.ts'
 import { type ViewerCountStore } from '../model/store.ts'
 import { type ViewerCountDomOwnership } from './domOwnership.ts'
 import { VIEWER_COUNT_SELECTOR } from './selectors.ts'
@@ -28,12 +32,17 @@ export function renderChannelSurface(
     }
   }
 
-  const slug = getChannelSlugFromPath(window.location.pathname)
-  const title = document.querySelector<HTMLElement>(
+  const path = window.location.pathname
+  const tab = findLiveChannelTab(path)
+  const slug = tab?.slug ?? getChannelSlugFromPath(path)
+  const titles = (tab?.channel ?? document).querySelectorAll<HTMLElement>(
     '[data-testid="livestream-title"]',
   )
+  const title = Array.from(titles).find(isVisible)
+  const channel = tab?.channel ?? title?.closest('#channel-content') ?? null
+  const followers = channel && findFollowerTotal(channel)
 
-  if (!slug || !title) {
+  if (!slug || (!title && !followers)) {
     existing?.remove()
     return {
       rendered: 0,
@@ -41,11 +50,10 @@ export function renderChannelSurface(
     }
   }
 
-  if (
-    document.querySelector(
-      '[data-testid="viewer-count"]:not([data-ke-viewer-count])',
-    )
-  ) {
+  const nativeCounts = (channel ?? document).querySelectorAll<HTMLElement>(
+    '[data-testid="viewer-count"]:not([data-ke-viewer-count])',
+  )
+  if (Array.from(nativeCounts).some(isVisible)) {
     existing?.remove()
     return {
       rendered: 0,
@@ -66,7 +74,7 @@ export function renderChannelSurface(
     }
   }
 
-  const element = existing ?? document.createElement('div')
+  const element = existing ?? document.createElement('span')
   ownership.updateCount(element, {
     className: 'ke-viewer-count-channel',
     count: stream.viewerCount,
@@ -95,19 +103,15 @@ export function renderChannelSurface(
 
   renderAnimatedNumber(count, stream.viewerCount)
 
-  const insertionTarget = findChannelCountInsertionTarget()
-
-  if (
-    insertionTarget &&
-    (element.parentElement !== insertionTarget ||
-      element !== insertionTarget.firstElementChild)
-  ) {
-    insertionTarget.prepend(element)
-  } else if (
-    !insertionTarget &&
-    element.parentElement !== title.parentElement
-  ) {
-    title.insertAdjacentElement('afterend', element)
+  if (followers) {
+    if (element !== followers.lastElementChild) followers.append(element)
+  } else {
+    const actions = findChannelActions(channel)
+    if (actions) {
+      if (actions.firstElementChild !== element) actions.prepend(element)
+    } else if (title && element.parentElement !== title.parentElement) {
+      title.insertAdjacentElement('afterend', element)
+    }
   }
 
   return {
@@ -117,7 +121,63 @@ export function renderChannelSurface(
   }
 }
 
-function findChannelCountInsertionTarget() {
+// Tabs retain the live player even when the stream title moves into the video.
+function findLiveChannelTab(path: string) {
+  const match =
+    /^\/([^/]+)(?:\/(?:about|videos|clips|schedule|chat))?\/?$/.exec(path)
+  if (!match) return
+  const slug = normalizeChannelSlug(match[1])
+  if (!slug) return
+  for (const home of document.querySelectorAll<HTMLAnchorElement>(
+    '#channel-content a[data-testid="channel-home-tab"][href]',
+  )) {
+    const channel = home.closest('#channel-content')
+    if (
+      getChannelSlugFromHref(home.getAttribute('href')) === slug &&
+      channel?.querySelector(
+        '[data-testid="channel-avatar"][data-variant="live"]',
+      )
+    ) {
+      return { channel, slug }
+    }
+  }
+}
+
+function findFollowerTotal(channel: Element) {
+  for (const name of channel.querySelectorAll(
+    '[data-testid="channel-username"]',
+  )) {
+    const sibling = name.parentElement?.nextElementSibling
+    const followers = sibling?.matches('span')
+      ? sibling
+      : sibling?.querySelector(':scope > span.text-surface-fg-subtle')
+    if (followers instanceof HTMLElement && isVisible(followers))
+      return followers
+  }
+}
+
+function isVisible(element: HTMLElement) {
+  return element.checkVisibility?.() ?? true
+}
+
+function findChannelActions(channel: Element | null) {
+  // KICK mounts mobile and desktop headers together. Only the visible desktop
+  // action row has a slot for the count before Share and More.
+  if (channel) {
+    for (const icon of channel.querySelectorAll('[data-ds-icon="Share"]')) {
+      const share = icon.closest('button')
+      const row = share?.parentElement
+      if (
+        share &&
+        isVisible(share) &&
+        row?.querySelector(':scope > button [data-ds-icon="MoreVertical"]')
+      ) {
+        return row
+      }
+    }
+    return undefined
+  }
+
   const subscriptionButton = document.querySelector<HTMLElement>(
     '[data-testid="sub-button"], [data-testid="gift-sub-button"]',
   )

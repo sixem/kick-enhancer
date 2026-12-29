@@ -1,8 +1,28 @@
 // eslint-disable-next-line no-control-regex -- Control characters are invalid in filenames.
 const INVALID_FILENAME_CHARACTERS = /[\u0000-\u001f<>:"/\\|?*]/g
 const RESERVED_WINDOWS_NAME =
-  /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i
+  /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?=\.|$)/i
 const MAX_BASENAME_LENGTH = 180
+const MAX_BASENAME_BYTES = 255 - '.mp4'.length
+
+function limitBasename(value: string) {
+  // The browser may save to a filesystem with a byte limit. Keep whole
+  // code points while respecting the input field's UTF-16 length limit.
+  let length = 0
+  let bytes = 0
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0
+    bytes += code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4
+    if (
+      bytes > MAX_BASENAME_BYTES ||
+      length + character.length > MAX_BASENAME_LENGTH
+    ) {
+      break
+    }
+    length += character.length
+  }
+  return value.slice(0, length)
+}
 
 type FilenameMetadata = Readonly<{
   channel?: string
@@ -27,36 +47,31 @@ export function createDefaultBasename({
       continue
     }
 
-    const sanitized = sanitizeBasename(candidate, clipId)
+    const sanitized = cleanBasename(candidate)
 
     if (sanitized) {
       return sanitized
     }
   }
 
-  return clipId
+  return 'kick-clip'
 }
 
-export function sanitizeBasename(value: string, fallback: string) {
-  let basename = value
+function cleanBasename(value: string) {
+  const basename = value
     .replace(INVALID_FILENAME_CHARACTERS, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/[ .]+$/g, '')
 
-  if (basename.length > MAX_BASENAME_LENGTH) {
-    basename = basename.slice(0, MAX_BASENAME_LENGTH).trimEnd()
-  }
+  return limitBasename(basename.replace(RESERVED_WINDOWS_NAME, '$1_'))
+    .replace(/[ .]+$/g, '')
+    .replace(/(?:\.mp4)+$/i, '')
+    .replace(/[ .]+$/g, '')
+}
 
-  if (RESERVED_WINDOWS_NAME.test(basename)) {
-    basename = `${basename}_`
-  }
-
-  if (!basename) {
-    basename = fallback.replace(INVALID_FILENAME_CHARACTERS, ' ').trim()
-  }
-
-  return basename || 'kick-clip'
+export function sanitizeBasename(value: string, fallback: string) {
+  return cleanBasename(value) || cleanBasename(fallback) || 'kick-clip'
 }
 
 export function createMp4Filename(basename: string, fallback: string) {

@@ -1,3 +1,4 @@
+@use '../../styles/kick-theme';
 @use '../../styles/animated-number';
 
 [data-ke-viewer-count],
@@ -47,6 +48,25 @@
   }
 }
 
+.ke-stream-uptime-preview {
+  right: 0.375rem;
+  left: auto;
+}
+
+// Fallback for unthemed cards. Both Classic and next position their own badges.
+:where(
+  [data-testid='livestream-results-card']:has(
+    [data-testid='live-status-dot'],
+    [data-nosnippet] > span
+  )
+) {
+  .ke-viewer-count-card,
+  .ke-stream-uptime-card {
+    right: 0.5rem;
+    left: auto;
+  }
+}
+
 .ke-viewer-count-sidebar,
 .ke-viewer-count-tooltip {
   display: inline-flex;
@@ -56,6 +76,27 @@
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.25rem;
+}
+
+// Keep KICK's title and category full-width below the compact preview heading.
+[data-scope='hover-card'] .flex-col:has(> .ke-stream-uptime-compact) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+
+  > :first-child {
+    grid-area: 1 / 1;
+  }
+
+  > .ke-stream-uptime-compact {
+    grid-area: 1 / 2;
+    color: var(--edge-color-surface-fg-subtle, #9fa6ad);
+    font-variant-numeric: tabular-nums;
+  }
+
+  > :not(:first-child, .ke-stream-uptime-compact) {
+    grid-column: 1 / -1;
+  }
 }
 
 .ke-stream-uptime-tooltip {
@@ -74,6 +115,21 @@
 [data-ke-tooltip-uptime-container],
 [data-ke-sidebar-uptime-container] {
   position: relative;
+}
+
+// The new sidebar centers the dot and viewer count inside a clipped two-line row.
+// Align both with the channel name and reserve the second line for uptime.
+#sidebar-wrapper a[data-slot='hover-card-trigger'] {
+  div:has(> span[data-ke-sidebar-uptime-container]),
+  div[data-ke-sidebar-uptime-container] {
+    align-self: flex-start;
+    justify-content: flex-end;
+    min-width: 3.25rem;
+  }
+
+  .ke-stream-uptime-sidebar {
+    line-height: 1.25rem;
+  }
 }
 
 .ke-stream-uptime-sidebar {
@@ -120,6 +176,23 @@
   }
 }
 
+// Narrow headers put the count after the follower total, outside the clipped title.
+#channel-content span > .ke-viewer-count-channel {
+  min-height: 0;
+  vertical-align: bottom;
+  color: inherit;
+  font-weight: inherit;
+
+  > svg {
+    display: none;
+  }
+
+  &::before {
+    margin-inline-start: 0.375rem;
+    content: '·';
+  }
+}
+
 .ke-viewer-count-channel__content {
   display: inline-flex;
   align-items: center;
@@ -139,4 +212,73 @@
 
 [data-ke-native-card-live-hidden] {
   display: none !important;
+}
+
+@include kick-theme.next {
+  .ke-viewer-count-card,
+  .ke-stream-uptime-card {
+    @include kick-theme.glass;
+
+    top: 0.5rem;
+    bottom: auto;
+    display: inline-flex;
+    height: 1.25rem;
+    align-items: center;
+    gap: 0.25rem;
+    padding-inline: 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+  }
+
+  .ke-viewer-count-card {
+    right: auto;
+    left: 0.5rem;
+
+    &::before {
+      width: 0.5rem;
+      height: 0.5rem;
+      content: '';
+      background: var(--edge-color-glass-fg-brand, #53fc18);
+      border-radius: 50%;
+    }
+
+    &__suffix {
+      display: none;
+    }
+  }
+
+  // A long count and uptime can be wider than a compact thumbnail.
+  [data-testid='media-card-thumbnail']:has(> .ke-stream-uptime-card) {
+    container: ke-thumbnail / inline-size;
+  }
+
+  @container ke-thumbnail (width < 12rem) {
+    .ke-stream-uptime-card {
+      top: 2rem;
+    }
+  }
+
+  // Only replace the standalone LIVE label while we have a count to show.
+  :is([data-testid='livestream-results-card'], [data-testid='vods-card']):has(
+      .ke-viewer-count-card
+    )
+    [data-nosnippet]:has(> span.text-glass-fg-brand:only-child) {
+    display: none;
+  }
+
+  .ke-stream-uptime-card {
+    right: 0.5rem;
+    left: auto;
+
+    &::before {
+      width: 0.8125rem;
+      height: 0.8125rem;
+      box-sizing: border-box;
+      border: 1.5px solid currentcolor;
+      background:
+        linear-gradient(currentcolor 0 0) 50% 25% / 1px 40% no-repeat,
+        linear-gradient(currentcolor 0 0) 72% 50% / 35% 1px no-repeat;
+    }
+  }
 }

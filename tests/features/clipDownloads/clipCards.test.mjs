@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Window } from 'happy-dom'
 
 import {
+  CLIP_CARD_SELECTOR,
   CLIP_MODAL_BUTTON_SELECTOR,
   CLIP_PERMALINK_SELECTOR,
   activateClipDownload,
@@ -176,3 +178,34 @@ function fakeClipCard(hrefs) {
     },
   }
 }
+
+test('resolves recycled clip cards from trusted thumbnails without permalinks', () => {
+  const { document } = new Window()
+  document.body.innerHTML = `<div data-testid="clips-card">
+    <button aria-label="Open clip modal"><img data-thumbnail="true"></button>
+  </div>`
+  const card = document.querySelector(CLIP_CARD_SELECTOR)
+  const image = card.querySelector('img')
+  const resolve = () => getClipIdFromCard(card, KICK_ORIGIN)
+  image.src = 'https://clips.kick.com/clips/a9/clip_first/thumbnail.webp'
+  assert.equal(resolve(), 'clip_first')
+  image.src =
+    'https://clips.kick.com/clips/03/clip_next/123-thumbnail.jpeg?size=10'
+  assert.equal(resolve(), 'clip_next')
+  const link = document.createElement('a')
+  link.href = '/example/clips/clip_first'
+  card.append(link)
+  assert.equal(resolve(), undefined)
+  link.href = '/example/clips/clip_next'
+  assert.equal(resolve(), 'clip_next')
+  link.remove()
+  for (const src of [
+    'https://clips.kick.com.example/clips/ab/clip_fake/thumbnail.png',
+    'https://clips.kick.com/clips/ab/clip_bad%2Fid/thumbnail.png',
+    'https://clips.kick.com/clips/ab/other/thumbnail.png',
+    'invalid',
+  ]) {
+    image.setAttribute('src', src)
+    assert.equal(resolve(), undefined)
+  }
+})
