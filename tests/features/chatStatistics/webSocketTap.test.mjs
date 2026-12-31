@@ -36,6 +36,7 @@ test('installs in the page realm without changing WebSocket semantics', async (t
     events.push(event)
   })
 
+  tap.setCollectionEnabled(true)
   assert.equal(tap.install(), true)
   assert.equal(messageHostCalls.added, 1)
   const installedWebSocket = host.WebSocket
@@ -48,7 +49,7 @@ test('installs in the page realm without changing WebSocket semantics', async (t
       const NativeWebSocket = window.__nativeWebSocket
       const InstalledWebSocket = window.WebSocket
       const socket = new InstalledWebSocket(
-        'wss://example.test/socket',
+        'wss://ws-us2.pusher.com/app/test',
         ['chat'],
       )
       window.__firstSocket = socket
@@ -67,7 +68,8 @@ test('installs in the page realm without changing WebSocket semantics', async (t
       }
 
       const sendResult = socket.send('page-frame')
-      childSocket.send('child-frame')
+      socket.send(JSON.stringify({event:'pusher:subscribe',data:{channel:'chatrooms.12.v2',auth:'secret'}}))
+      childSocket.send(JSON.stringify({event:'pusher:ping'}))
 
       try {
         socket.send('throw')
@@ -104,7 +106,7 @@ test('installs in the page realm without changing WebSocket semantics', async (t
   assert.equal(semantics.constructorPrototypeMatches, true)
   assert.equal(
     semantics.constructorArgs,
-    JSON.stringify(['wss://example.test/socket', ['chat']]),
+    JSON.stringify(['wss://ws-us2.pusher.com/app/test', ['chat']]),
   )
   assert.equal(semantics.functionRealmMatches, true)
   assert.equal(semantics.installedInstance, true)
@@ -118,9 +120,10 @@ test('installs in the page realm without changing WebSocket semantics', async (t
   await browser.waitUntilComplete()
 
   assert.deepEqual(events.map(summarizeEvent), [
-    ['frame', 1, 'outgoing', 'page-frame'],
-    ['frame', 2, 'outgoing', 'child-frame'],
+    ['frame', 1, 'outgoing', 'pusher:subscribe'],
   ])
+  assert.equal(Object.hasOwn(host.__childSocket, 'send'), false)
+  assert.equal(JSON.stringify(rawMessages).includes('secret'), false)
   assert.equal(tap.ping(99), false)
   assert.equal(tap.ping(1), true)
   assert.equal(messageHostCalls.posted, 1)
@@ -132,7 +135,7 @@ test('installs in the page realm without changing WebSocket semantics', async (t
 
   page.evaluate(`
     window.__firstSocket.dispatchEvent(
-      new MessageEvent('message', { data: 'incoming-frame' }),
+      new MessageEvent('message', { data: JSON.stringify({event:'pusher:pong',data:'secret'}) }),
     )
     window.__firstSocket.dispatchEvent(new Event('error'))
   `)
@@ -156,13 +159,15 @@ test('installs in the page realm without changing WebSocket semantics', async (t
   await browser.waitUntilComplete()
 
   assert.deepEqual(events.map(summarizeEvent), [
-    ['frame', 1, 'outgoing', 'page-frame'],
-    ['frame', 2, 'outgoing', 'child-frame'],
-    ['frame', 1, 'incoming', 'incoming-frame'],
+    ['frame', 1, 'outgoing', 'pusher:subscribe'],
+    ['frame', 1, 'incoming', 'pusher:pong'],
     ['error', 1],
-    ['frame', 1, 'outgoing', '{"data":{},"event":"pusher:ping"}'],
+    ['frame', 1, 'outgoing', 'pusher:ping'],
   ])
 
+  dispatchBridgeMessage(host, pingCommand)
+  assert.equal(host.__firstSocket.sent.length, 3)
+  assert.equal(JSON.stringify(rawMessages).includes('secret'), false)
   const cleanup = page.evaluate(`
     const socket = window.__firstSocket
     socket.readyState = window.__nativeWebSocket.CLOSED
@@ -171,7 +176,7 @@ test('installs in the page realm without changing WebSocket semantics', async (t
       !Object.hasOwn(socket, 'send') &&
       socket.send === window.__nativeWebSocket.prototype.send
     socket.dispatchEvent(
-      new MessageEvent('message', { data: 'after-close' }),
+      new MessageEvent('message', { data: JSON.stringify({event:'pusher:pong'}) }),
     )
     sendRestored
   `)
@@ -184,15 +189,9 @@ test('installs in the page realm without changing WebSocket semantics', async (t
     socketId: 1,
     type: 'closed',
   })
-  assert.equal(
-    events.some(
-      (event) => event.type === 'frame' && event.data === 'after-close',
-    ),
-    false,
-  )
 })
 
-test('relays only bounded string frames and rejects malformed bridge messages', async (t) => {
+test('relays only bounded envelopes and rejects malformed bridge messages', async (t) => {
   const { browser, host, page } = createPageHarness()
   t.after(() => browser.close())
 
@@ -209,26 +208,24 @@ test('relays only bounded string frames and rejects malformed bridge messages', 
   assert.equal(tap.install(), true)
 
   page.evaluate(`
-    window.__validationSocket = new WebSocket('wss://example.test/socket')
-    window.__validationSocket.send('seed')
+    window.__validationSocket = new WebSocket('wss://websockets.kick.com/connection/websocket')
+    window.__validationSocket.send(JSON.stringify({id:7,connect:{token:'secret'}}))
     window.__validationSocket.send(new Uint8Array([1, 2, 3]))
     window.__validationSocket.dispatchEvent(
       new MessageEvent('message', { data: new Blob(['binary']) }),
     )
     window.__validationSocket.dispatchEvent(
-      new MessageEvent('message', { data: 'x'.repeat(${MAX_FRAME_LENGTH + 1}) }),
+      new MessageEvent('message', { data: '{"id":9,"connect":{}}'+' '.repeat(${MAX_FRAME_LENGTH + 1}) }),
     )
   `)
   await browser.waitUntilComplete()
 
-  assert.deepEqual(events.map(summarizeEvent), [
-    ['frame', 1, 'outgoing', 'seed'],
-  ])
+  assert.deepEqual(events.map(summarizeEvent), [['frame', 1, 'outgoing', 7]])
 
   const seedMessage = rawMessages.find((message) => message?.type === 'frame')
   const validFrame = {
     channel: seedMessage.channel,
-    data: 'valid',
+    envelopes: [{ id: 7, connect: {} }],
     direction: 'incoming',
     socketId: 1,
     source: BRIDGE_SOURCE,
@@ -252,6 +249,9 @@ test('relays only bounded string frames and rejects malformed bridge messages', 
     ...validFrame,
     data: 'x'.repeat(MAX_FRAME_LENGTH + 1),
   })
+  for (const envelopes of [undefined, [], [null], Array(257).fill({})]) {
+    dispatchBridgeMessage(host, { ...validFrame, envelopes })
+  }
   dispatchBridgeMessage(host, [])
   dispatchBridgeMessage(
     host,
@@ -264,13 +264,11 @@ test('relays only bounded string frames and rejects malformed bridge messages', 
 
   assert.deepEqual(events, [])
 
-  dispatchBridgeMessage(host, {
-    ...validFrame,
-    data: 'x'.repeat(MAX_FRAME_LENGTH),
-  })
+  dispatchBridgeMessage(host, validFrame)
   assert.equal(events.length, 1)
   assert.equal(events[0].type, 'frame')
-  assert.equal(events[0].data.length, MAX_FRAME_LENGTH)
+  assert.equal(events[0].data, '')
+  assert.equal(events[0].envelopes[0].id, 7)
 })
 
 test('fails closed when page-context script execution is unavailable', async (t) => {
@@ -318,7 +316,9 @@ test('filters idle publications, preserves mixed-batch controls, and resumes on 
     )
   })
   assert.equal(tap.install(), true)
-  page.evaluate(`window.__socket = new WebSocket('wss://example.test/chat')`)
+  page.evaluate(
+    `window.__socket = new WebSocket('wss://websockets.kick.com/connection/websocket')`,
+  )
   const receive = async (...frames) => {
     const data = frames.map((frame) => JSON.stringify(frame)).join('\n')
     page.evaluate(
@@ -334,7 +334,9 @@ test('filters idle publications, preserves mixed-batch controls, and resumes on 
       id: 1,
       chatroom_id: 12,
       type: 'message',
-      sender: { id: 2 },
+      sender: { id: 2, username: 'secret' },
+      content: 'private text',
+      metadata: { token: 'secret' },
     }),
   }
   await receive({ event: 'pusher_internal:subscription_succeeded', channel })
@@ -349,14 +351,39 @@ test('filters idle publications, preserves mixed-batch controls, and resumes on 
   assert.equal(events.length, 1)
   assert.equal(events[0].data, '')
   assert.equal(messages.at(-1).type, 'message')
+  assert.equal(messages.at(-1).content, null)
+  assert.doesNotMatch(JSON.stringify(events), /private text|secret/)
   await receive({ ...message, channel: 'unrelated.12' })
   assert.equal(events.length, 1)
+
+  const deletion = {
+    event: 'App\\Events\\MessageDeletedEvent',
+    channel,
+    data: { message: { id: 1, content: 'secret' }, moderator: 'secret' },
+  }
+  await receive(deletion)
+  assert.equal(events.length, 1)
+  tap.setCollectionEnabled(true, true)
+  await browser.waitUntilComplete()
+  await receive(message, deletion)
+  assert.equal(messages.at(-2).content, 'private text')
+  assert.equal(messages.at(-1).type, 'messageDeleted')
+  assert.doesNotMatch(JSON.stringify(events), /secret/)
+  tap.setCollectionEnabled(true)
+  await browser.waitUntilComplete()
+  events.length = 0
+  await receive(message, deletion)
+  assert.equal(events[0].envelopes.length, 1)
+  assert.doesNotMatch(JSON.stringify(events), /private text|secret/)
 
   tap.setCollectionEnabled(false)
   await browser.waitUntilComplete()
   events.length = 0
   const publication = {
-    push: { channel, pub: { data: { event: message.event, data: {} } } },
+    push: {
+      channel,
+      pub: { data: { event: message.event, data: JSON.parse(message.data) } },
+    },
   }
   await receive(
     publication,
@@ -374,6 +401,109 @@ test('filters idle publications, preserves mixed-batch controls, and resumes on 
   await receive(publication, { push: { channel: 'unrelated', pub: {} } })
   assert.equal(events.length, 1)
   assert.ok(events[0].envelopes[0].push.pub)
+})
+
+test('projects KICK socket traffic before posting anything to the page', async (t) => {
+  const { browser, host } = createPageHarness()
+  t.after(() => browser.close())
+  const frames = []
+  host.addEventListener('message', ({ data }) => {
+    if (data?.type === 'frame') frames.push(data)
+  })
+  const tap = new WebSocketTap(host)
+  tap.setCollectionEnabled(true)
+  assert.equal(tap.install(), true)
+  const channel = 'chatrooms.12.v2'
+  const command = { id: 1, connect: { token: 'secret' } }
+  for (const url of [
+    'ws://websockets.kick.com',
+    'wss://websockets.kick.com.example.test',
+    'wss://ws-us2.pusher.com/other',
+    'wss://websockets.kick.com:9999',
+  ]) {
+    const other = new host.WebSocket(url)
+    assert.equal(Object.hasOwn(other, 'send'), false)
+    other.send(JSON.stringify(command))
+  }
+  const socket = new host.WebSocket(
+    'wss://websockets.kick.com/connection/websocket',
+  )
+  const batch = (...items) =>
+    items.map((item) => JSON.stringify(item)).join('\n')
+  socket.send(
+    batch(
+      command,
+      { id: 2, subscribe: { channel, token: 'secret' } },
+      { id: 3, subscribe: { channel: 'private.secret' } },
+      { id: 4, publish: { channel, data: 'secret' } },
+      { id: 5, refresh: { token: 'secret' } },
+    ),
+  )
+  socket.dispatchEvent(
+    new host.MessageEvent('message', {
+      data: batch(
+        { id: 1, connect: { client: 'secret', session: 'secret' } },
+        { id: 2, subscribe: { publications: ['secret'] } },
+        { id: 5, error: { message: 'secret' } },
+        {
+          push: {
+            channel,
+            pub: {
+              data: {
+                event: 'App\\Events\\ChatMessageEvent',
+                data: JSON.stringify({
+                  id: 'msg-1',
+                  type: 'reply',
+                  chatroom_id: 12,
+                  sender: { id: 42, username: 'secret' },
+                  content: 'secret',
+                }),
+              },
+            },
+          },
+        },
+        {
+          push: {
+            channel,
+            pub: { data: { event: 'unrelated', data: 'secret' } },
+          },
+        },
+      ),
+    }),
+  )
+  await browser.waitUntilComplete()
+  assert.doesNotMatch(JSON.stringify(frames), /secret/)
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(frames.map((frame) => frame.envelopes))),
+    [
+      [
+        { id: 1, connect: {} },
+        { id: 2, subscribe: { channel } },
+        { id: 5, refresh: {} },
+      ],
+      [
+        { id: 1, connect: {} },
+        { id: 2, subscribe: {} },
+        { id: 5, error: {} },
+        {
+          push: {
+            channel,
+            pub: {
+              data: {
+                event: 'App\\Events\\ChatMessageEvent',
+                data: {
+                  id: 'msg-1',
+                  type: 'reply',
+                  chatroom_id: 12,
+                  sender: { id: 42 },
+                },
+              },
+            },
+          },
+        },
+      ],
+    ],
+  )
 })
 
 function createPageHarness() {
@@ -398,6 +528,7 @@ function createPageHarness() {
 
       constructor(...constructorArgs) {
         super()
+        this.url=constructorArgs[0]
         this.constructorArgs = constructorArgs
         window.__sockets.push(this)
       }
@@ -462,6 +593,11 @@ function dispatchBridgeMessage(host, data, options = {}) {
 
 function summarizeEvent(event) {
   return event.type === 'frame'
-    ? [event.type, event.socketId, event.direction, event.data]
+    ? [
+        event.type,
+        event.socketId,
+        event.direction,
+        event.envelopes[0].event ?? event.envelopes[0].id,
+      ]
     : [event.type, event.socketId]
 }

@@ -8,6 +8,7 @@ const log = createLogger('viewer-counts:capture')
 const INSTALL_RESULT_ATTRIBUTE = 'data-kick-enhancer-viewer-count-hook'
 
 export function installViewerCountCaptureBridge() {
+  if (import.meta.env.MODE === 'extension') return true
   const pageWindow = unsafeWindow
 
   try {

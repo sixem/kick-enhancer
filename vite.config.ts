@@ -18,6 +18,42 @@ const USERSCRIPT_DESCRIPTION =
   'Enhances KICK with viewer counts, stream uptime, content controls, and direct clip downloads.'
 
 export default defineConfig(({ mode }) => {
+  if (mode === 'extension' || mode === 'extension-page') {
+    const page = mode === 'extension-page'
+    return {
+      resolve: {
+        alias: {
+          $: fileURLToPath(
+            new URL('./src/extension/platform.ts', import.meta.url),
+          ),
+        },
+      },
+      plugins: [
+        preact(),
+        {
+          name: 'kick-enhancer:extension-notices',
+          generateBundle(_, bundle) {
+            const content = bundle['content.js']
+            if (content?.type === 'chunk') {
+              content.code += `\n${createThirdPartyLicenseNotices()}`
+            }
+          },
+        },
+      ],
+      worker: { plugins: () => [skipUnusedCaptionDecoder()] },
+      build: {
+        write: false,
+        target: ['chrome111', 'firefox128'],
+        lib: {
+          entry: page ? 'src/extension/page.ts' : 'src/main.ts',
+          formats: ['iife'],
+          name: page ? 'KickEnhancerPage' : 'KickEnhancer',
+          fileName: () => (page ? 'page.js' : 'content.js'),
+        },
+      },
+    }
+  }
+
   const development = mode === 'development'
   const greasyFork = mode === 'greasyfork'
   const readableBuild = development || greasyFork

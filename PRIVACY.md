@@ -1,0 +1,29 @@
+# KICK Enhancer privacy policy
+
+This policy covers the KICK Enhancer browser extension, version 0.1.6.
+
+## What the extension uses
+
+KICK Enhancer runs on kick.com. It reads the current page address, page content and selected KICK API responses to show viewer counts and uptime, customize the layout, and filter streams. These responses can include channel names, account identifiers, followed channels, recommendations and stream details.
+
+KICK Enhancer processes messages locally on KICK's chat connections (websockets.kick.com and ws-us2.pusher.com). It uses connection events, request IDs, chatroom IDs and timing to follow chat sessions and measure latency. The page script filters these messages before passing information to the extension. It excludes raw WebSocket frames, connection tokens and session credentials.
+
+With chat statistics enabled, the extension uses message IDs, message types and sender IDs to count messages and active chatters. Statistics do not require chat text. When you enable deleted-message display, the extension also keeps recent chat text in memory and matches deletion events by message ID so you can still read deleted messages.
+
+When you select a clip, the extension requests clip details and media from KICK. It processes the video in your browser and saves the MP4 through your browser's download feature. Clip details can include the clip URL, title, thumbnail and creator's username.
+
+## Storage and controls
+
+The extension saves preferences in local extension storage. You can change them in K+ or reset them to defaults. The chat cache is limited by your settings. Turning off deleted-message display clears that cache. Chat statistics, clip jobs and diagnostic information are held in memory and cleared when the page is unloaded.
+
+Downloaded videos and exported settings remain on your device until you delete them. Removing the extension does not delete these files.
+
+## Data sharing and limited use
+
+KICK Enhancer communicates with KICK and its media services for the features described above. The browser may include your existing KICK session when requesting stream information. KICK handles those requests under its own privacy policy.
+
+The extension does not send your data to the developer or to advertising or analytics services. It does not sell user data or use it for credit or lending decisions. Its use and transfer of user data are limited to providing the features described here, consistent with the Chrome Web Store User Data Policy, including its Limited Use requirements.
+
+## Contact
+
+For questions, use the [KICK Enhancer issue tracker](https://github.com/sixem/kick-enhancer/issues). Issues are public. Please omit personal information, chat logs and session details.

@@ -1,3 +1,4 @@
+import { readPageValue } from '../../extension/bridge.ts'
 import { type Dispose } from '../../lifecycle.ts'
 import { type KickChatEvent } from '../chatStatistics/types.ts'
 import { isVisibleLiveChat } from '../shared/liveChat.ts'
@@ -338,6 +339,13 @@ function forEachRow(node: Node, visit: (row: HTMLElement) => void) {
 }
 
 function getChatEntry(row: Element) {
+  if (import.meta.env?.MODE !== 'extension') return readChatEntry(row)
+  const value = readPageValue(row, 'chat')
+  if (!value || value.length < 2 || !/^[01]/.test(value)) return null
+  return { deleted: value[0] === '1', id: value.slice(1) }
+}
+
+export function readChatEntry(row: Element) {
   const reactPropsKey = Object.keys(row).find((key) =>
     key.startsWith(REACT_PROPS_PREFIX),
   )
