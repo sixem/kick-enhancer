@@ -1,5 +1,6 @@
 import { inspectClip } from '../media/inspection'
 import { downloadMediaPlan } from '../media/mediaPipeline'
+import { TransmuxWorkerClient } from '../media/workerClient'
 import { createBlobSink } from './outputSinks'
 import {
   createDownloadManager,
@@ -15,7 +16,11 @@ export type {
 
 const dependencies: DownloadManagerDependencies = {
   createBlobSink,
-  downloadMediaPlan,
+  downloadMediaPlan: (plan, sink, signal, options) =>
+    downloadMediaPlan(plan, sink, signal, {
+      ...options,
+      createWorker: () => new TransmuxWorkerClient(),
+    }),
   inspectClip,
   now: Date.now,
 }

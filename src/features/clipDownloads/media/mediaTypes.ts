@@ -1,5 +1,7 @@
 export const MAX_INPUT_BYTES = 8 * 1024 * 1024
-export const MAX_OUTPUT_FRAGMENT_BYTES = 8 * 1024 * 1024
+// A single group of pictures can span several KICK byte ranges.
+export const MAX_FRAGMENT_INPUT_BYTES = 2 * MAX_INPUT_BYTES
+export const MAX_OUTPUT_FRAGMENT_BYTES = MAX_FRAGMENT_INPUT_BYTES
 export const MAX_PLAYLIST_BYTES = 128 * 1024
 export const MAX_PROBE_BYTES = 256 * 1024
 export const MAX_SEGMENTS = 256

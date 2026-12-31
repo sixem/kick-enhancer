@@ -13,6 +13,9 @@ export const ALLOWED_MEDIA_HOSTS = new Set(['clips.kick.com'])
 export function isAllowedMediaUrl(url: URL) {
   return (
     url.protocol === 'https:' &&
+    !url.username &&
+    !url.password &&
+    !url.port &&
     ALLOWED_MEDIA_HOSTS.has(url.hostname.toLowerCase())
   )
 }
@@ -21,6 +24,7 @@ export async function readResponseBytes(
   response: Response,
   maximumBytes: number,
   expectedBytes?: number,
+  onChunk?: (length: number) => void,
 ) {
   const reader = response.body?.getReader()
 
@@ -31,6 +35,12 @@ export async function readResponseBytes(
     )
   }
 
+  // Exact byte ranges can be filled directly without copying an entire
+  // video segment a second time after the response finishes.
+  const buffer =
+    expectedBytes !== undefined && expectedBytes <= maximumBytes
+      ? new Uint8Array(expectedBytes)
+      : undefined
   const chunks = []
   let receivedBytes = 0
 
@@ -44,7 +54,7 @@ export async function readResponseBytes(
 
       receivedBytes += value.byteLength
 
-      if (receivedBytes > maximumBytes) {
+      if (receivedBytes > (buffer?.byteLength ?? maximumBytes)) {
         await reader.cancel()
         throw new ClipDownloadError(
           'unsupported-media',
@@ -52,7 +62,9 @@ export async function readResponseBytes(
         )
       }
 
-      chunks.push(value)
+      onChunk?.(value.byteLength)
+      if (buffer) buffer.set(value, receivedBytes - value.byteLength)
+      else chunks.push(value)
     }
   } finally {
     reader.releaseLock()
@@ -64,6 +76,8 @@ export async function readResponseBytes(
       'The media response was truncated.',
     )
   }
+
+  if (buffer) return buffer
 
   const bytes = new Uint8Array(receivedBytes)
   let offset = 0
@@ -82,8 +96,9 @@ export async function fetchExactRange(
   length: number,
   signal: AbortSignal,
   fetchImplementation: FetchImplementation = fetch,
+  onChunk?: (length: number) => void,
 ) {
-  const end = start + length - 1
+  const end = start + (length - 1)
   const response = await fetchImplementation(url, {
     headers: {
       Range: `bytes=${start}-${end}`,
@@ -116,7 +131,7 @@ export async function fetchExactRange(
   }
 
   return {
-    bytes: await readResponseBytes(response, length, length),
+    bytes: await readResponseBytes(response, length, length, onChunk),
     contentRange,
   }
 }

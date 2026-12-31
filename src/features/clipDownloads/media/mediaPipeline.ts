@@ -1,12 +1,19 @@
-import { ClipDownloadError } from '../errors'
-import { MAX_INPUT_BYTES, type HlsSegment, type MediaPlan } from './mediaTypes'
+import { ClipDownloadError } from '../errors.ts'
+import {
+  MAX_FRAGMENT_INPUT_BYTES,
+  MAX_INPUT_BYTES,
+  type HlsSegment,
+  type MediaPlan,
+} from './mediaTypes.ts'
 import {
   type FetchImplementation,
-  parseContentRange,
+  fetchExactRange,
+  readResponseBytes,
   validateFinalMediaUrl,
-} from './network'
-import { type OutputSink } from '../manager/outputSinks'
-import { TransmuxWorkerClient, type TransmuxedFragment } from './workerClient'
+} from './network.ts'
+import { findVideoStart } from './tsProbe.ts'
+import type { OutputSink } from '../manager/outputSinks'
+import type { TransmuxedFragment } from './workerClient'
 
 const WORKER_INPUT_CHUNK_BYTES = 256 * 1024
 
@@ -19,7 +26,7 @@ export type DownloadProgress = Readonly<{
 }>
 
 type DownloadMediaOptions = Readonly<{
-  createWorker?: () => TransmuxWorker
+  createWorker: () => TransmuxWorker
   fetchImplementation?: FetchImplementation
   onProgress?: (progress: DownloadProgress) => void
 }>
@@ -35,10 +42,10 @@ export async function downloadMediaPlan(
   sink: OutputSink,
   signal: AbortSignal,
   {
-    createWorker = () => new TransmuxWorkerClient(),
+    createWorker,
     fetchImplementation = fetch,
     onProgress = () => undefined,
-  }: DownloadMediaOptions = {},
+  }: DownloadMediaOptions,
 ) {
   if (plan.kind === 'direct-mp4') {
     await downloadDirectMp4(
@@ -58,180 +65,108 @@ export async function downloadMediaPlan(
   let processedBytes = 0
   let writtenBytes = 0
 
+  let pendingBytes = 0
+  let pendingCount = 0
+  let hasKeyframe = false
+
+  function report(phase: DownloadProgress['phase']) {
+    onProgress({
+      completedSegments,
+      fetchedBytes,
+      phase,
+      processedBytes,
+      writtenBytes,
+    })
+  }
+
+  async function flushFragment() {
+    assertNotAborted(signal)
+    report('transmuxing')
+    const fragment = await worker.flush()
+    assertNotAborted(signal)
+    processedBytes += pendingBytes
+    report('writing')
+    if (fragment.initSegment) await sink.write(fragment.initSegment)
+    await sink.write(fragment.data)
+    writtenBytes += pendingBytes
+    completedSegments += pendingCount
+    pendingBytes = 0
+    pendingCount = 0
+    report('fetching')
+  }
+
   try {
     for (const segment of plan.segments) {
       assertNotAborted(signal)
-      const segmentBytes = await pushSegment(
+      const bytes = await fetchSegment(
         segment,
-        worker,
         signal,
         fetchImplementation,
-        (chunkBytes) => {
-          fetchedBytes += chunkBytes
-          onProgress({
-            completedSegments,
-            fetchedBytes,
-            phase: 'fetching',
-            processedBytes,
-            writtenBytes,
-          })
+        (length) => {
+          fetchedBytes += length
+          report('fetching')
         },
       )
+      const videoStart = findVideoStart(bytes)
 
-      onProgress({
-        completedSegments,
-        fetchedBytes,
-        phase: 'transmuxing',
-        processedBytes,
-        writtenBytes,
-      })
-      const fragment = await worker.flush()
-      processedBytes += segmentBytes
-
-      onProgress({
-        completedSegments,
-        fetchedBytes,
-        phase: 'writing',
-        processedBytes,
-        writtenBytes,
-      })
-
-      if (fragment.initSegment) {
-        await sink.write(fragment.initSegment)
+      // Flushing mid-GOP makes mux.js prepend frames from the previous
+      // fragment. Keep dependent ranges together, including leading audio
+      // before the first decodable picture.
+      if (hasKeyframe && videoStart === 'first') await flushFragment()
+      hasKeyframe ||= videoStart !== undefined
+      pendingBytes += bytes.byteLength
+      pendingCount++
+      if (pendingBytes > MAX_FRAGMENT_INPUT_BYTES) {
+        throw new ClipDownloadError(
+          'unsupported-media',
+          'The clip has too much video between keyframes.',
+        )
       }
-
-      await sink.write(fragment.data)
-      writtenBytes += segmentBytes
-      completedSegments += 1
-      onProgress({
-        completedSegments,
-        fetchedBytes,
-        phase: 'fetching',
-        processedBytes,
-        writtenBytes,
-      })
+      await pushBoundedChunks(bytes, worker, signal)
     }
+
+    if (!hasKeyframe) {
+      throw new ClipDownloadError(
+        'unsupported-media',
+        'The clip contains no decodable video keyframe.',
+      )
+    }
+    await flushFragment()
   } finally {
     worker.terminate()
   }
 }
 
-async function pushSegment(
+async function fetchSegment(
   segment: HlsSegment,
-  worker: TransmuxWorker,
   signal: AbortSignal,
   fetchImplementation: FetchImplementation,
   onFetched: (bytes: number) => void,
 ) {
   if (segment.length !== undefined && segment.offset !== undefined) {
-    const end = segment.offset + segment.length - 1
-    const response = await fetchImplementation(segment.url, {
-      headers: {
-        Range: `bytes=${segment.offset}-${end}`,
-      },
-      signal,
-    })
-    validateFinalMediaUrl(response)
-
-    if (response.status !== 206) {
-      await response.body?.cancel()
-      throw new ClipDownloadError(
-        'media-request',
-        'The media server did not honor a required byte range.',
+    return (
+      await fetchExactRange(
+        segment.url,
+        segment.offset,
+        segment.length,
+        signal,
+        fetchImplementation,
+        onFetched,
       )
-    }
-
-    const contentRange = parseContentRange(
-      response.headers.get('content-range'),
-    )
-
-    if (
-      contentRange.start !== segment.offset ||
-      contentRange.end !== end ||
-      contentRange.total <= end
-    ) {
-      await response.body?.cancel()
-      throw new ClipDownloadError(
-        'media-request',
-        'The media server returned an unexpected byte range.',
-      )
-    }
-
-    return streamSegmentResponse(
-      response,
-      segment.length,
-      worker,
-      signal,
-      onFetched,
-    )
+    ).bytes
   }
 
-  const response = await fetchImplementation(segment.url, {
-    signal,
-  })
+  const response = await fetchImplementation(segment.url, { signal })
   validateFinalMediaUrl(response)
-
-  if (!response.ok) {
+  if (response.status !== 200) {
+    await response.body?.cancel()
     throw new ClipDownloadError(
       'media-request',
       'A clip media segment could not be downloaded.',
     )
   }
 
-  return streamSegmentResponse(response, undefined, worker, signal, onFetched)
-}
-
-async function streamSegmentResponse(
-  response: Response,
-  expectedBytes: number | undefined,
-  worker: TransmuxWorker,
-  signal: AbortSignal,
-  onFetched: (bytes: number) => void,
-) {
-  const reader = response.body?.getReader()
-
-  if (!reader) {
-    throw new ClipDownloadError(
-      'media-request',
-      'A clip media segment did not contain a readable body.',
-    )
-  }
-
-  let segmentBytes = 0
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-
-      if (done) {
-        break
-      }
-
-      segmentBytes += value.byteLength
-
-      if (segmentBytes > MAX_INPUT_BYTES) {
-        await reader.cancel()
-        throw new ClipDownloadError(
-          'unsupported-media',
-          'A clip segment exceeds the safe processing limit.',
-        )
-      }
-
-      onFetched(value.byteLength)
-      await pushBoundedChunks(value, worker, signal)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-
-  if (expectedBytes !== undefined && segmentBytes !== expectedBytes) {
-    throw new ClipDownloadError(
-      'media-request',
-      'A clip media segment was truncated.',
-    )
-  }
-
-  return segmentBytes
+  return readResponseBytes(response, MAX_INPUT_BYTES, undefined, onFetched)
 }
 
 async function pushBoundedChunks(

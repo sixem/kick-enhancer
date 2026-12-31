@@ -30,17 +30,17 @@ test('normalizes API metadata and an observed HLS media plan', async () => {
   const responses = [
     new Response(
       JSON.stringify({
-        clip: {
+        data: {
           category: { name: 'Just Chatting' },
           channel: { username: 'channel' },
-          clip_url: PLAYLIST_URL,
+          playback_url: PLAYLIST_URL,
           created_at: '2026-07-29T12:34:56Z',
           creator: { username: 'clipper' },
           duration: 2,
           id: 'clip_test',
           likes: 78,
           title: 'Test clip',
-          views: 1234,
+          views_count: 1234,
         },
       }),
       { status: 200 },
@@ -72,7 +72,7 @@ test('normalizes API metadata and an observed HLS media plan', async () => {
   )
 
   assert.equal(requests.length, 3)
-  assert.equal(requests[0].url, 'https://kick.com/api/v2/clips/clip_test/play')
+  assert.equal(requests[0].url, 'https://web.kick.com/api/v1/clips/clip_test')
   assert.equal(inspection.metadata.category, 'Just Chatting')
   assert.equal(inspection.metadata.channel, 'channel')
   assert.equal(inspection.metadata.creator, 'clipper')
@@ -98,8 +98,8 @@ test('accepts a bounded compatible direct MP4 response', async () => {
   const responses = [
     new Response(
       JSON.stringify({
-        clip: {
-          clip_url: 'https://clips.kick.com/direct.mp4',
+        data: {
+          playback_url: 'https://clips.kick.com/direct.mp4',
           id: 'clip_direct',
         },
       }),
@@ -121,4 +121,95 @@ test('accepts a bounded compatible direct MP4 response', async () => {
     sourceBytes: mp4.byteLength,
     url: 'https://clips.kick.com/direct.mp4',
   })
+})
+
+test('uses the selected media playlist as the base for segment requests', async () => {
+  const clip = { id: 'clip_test', playback_url: PLAYLIST_URL }
+  const base = new URL('video/', PLAYLIST_URL).href
+  const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=6286005\nvideo/main.m3u8'
+  const playlist = '#EXTM3U\n#EXTINF:2,\n1.ts\n#EXT-X-ENDLIST'
+  const ts = concatBytes(
+    createTsPacket(0, createPatSection()),
+    createTsPacket(0x100, createPmtSection([0x1b, 0x0f])),
+    createTsPacket(0x1fff, new Uint8Array()),
+  )
+  const seen = []
+  const signal = new AbortController().signal
+  const inspection = await inspectClip(clip.id, signal, {
+    pageUrl: 'https://kick.com/channel/clips/clip_test',
+    fetchImplementation: async (url, options) => {
+      seen.push(url)
+      assert.equal(options.signal, signal)
+      if (seen.length === 1) {
+        assert.equal(options.credentials, 'omit')
+        return Response.json({ data: clip })
+      }
+      const bytes =
+        seen.length === 4
+          ? ts
+          : new TextEncoder().encode(seen.length === 2 ? master : playlist)
+      return rangeResponse(bytes, url, 0, bytes.length)
+    },
+  })
+  assert.deepEqual(seen, [
+    'https://web.kick.com/api/v1/clips/clip_test',
+    PLAYLIST_URL,
+    `${base}main.m3u8`,
+    `${base}1.ts`,
+  ])
+  assert.equal(inspection.plan.playlistUrl, `${base}main.m3u8`)
+  assert.equal(inspection.plan.segments[0].url, `${base}1.ts`)
+})
+
+test('does not follow a nested master or fetch media for another clip', async () => {
+  for (const id of ['clip_test', 'clip_other', undefined]) {
+    let requests = 0
+    await assert.rejects(
+      inspectClip('clip_test', new AbortController().signal, {
+        pageUrl: 'https://kick.com/channel/clips/clip_test',
+        fetchImplementation: async (url) => {
+          requests++
+          if (requests === 1)
+            return Response.json({ data: { id, playback_url: PLAYLIST_URL } })
+          const bytes = new TextEncoder().encode(
+            '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nplaylist.m3u8',
+          )
+          return rangeResponse(bytes, url, 0, bytes.length)
+        },
+      }),
+      { code: id === 'clip_test' ? 'unsupported-media' : 'clip-unavailable' },
+    )
+    assert.equal(requests, id === 'clip_test' ? 3 : 1)
+  }
+})
+
+test('rejects a different clip directory before fetching playback, variants or segments', async () => {
+  const other = PLAYLIST_URL.replace('clip_test', 'clip_other')
+  for (const [playback, manifest] of [
+    [other],
+    [
+      PLAYLIST_URL,
+      '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n../clip_other/main.m3u8',
+    ],
+    [PLAYLIST_URL, '#EXTM3U\n#EXTINF:2,\n../clip_other/1.ts\n#EXT-X-ENDLIST'],
+  ]) {
+    let requests = 0
+    await assert.rejects(
+      inspectClip('clip_test', new AbortController().signal, {
+        pageUrl: 'https://kick.com/channel/clips/clip_test',
+        fetchImplementation: async (url) => {
+          requests++
+          if (requests === 1)
+            return Response.json({
+              data: { id: 'clip_test', playback_url: playback },
+            })
+          assert.equal(url, PLAYLIST_URL)
+          const bytes = new TextEncoder().encode(manifest)
+          return rangeResponse(bytes, url, 0, bytes.length)
+        },
+      }),
+      { code: 'unsupported-media' },
+    )
+    assert.equal(requests, manifest ? 2 : 1)
+  }
 })
