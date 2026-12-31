@@ -218,6 +218,7 @@ export class ChatStatisticsRuntime {
   #updateCapture() {
     this.#webSocketTap.setCollectionEnabled(
       this.#collectionEnabled || this.#chatEventListeners.size > 0,
+      this.#chatEventListeners.size > 0,
     )
   }
 

@@ -80,3 +80,35 @@ export function concatBytes(...values) {
 
   return bytes
 }
+
+export function pesPacket(streamId, randomAccess, nalType) {
+  const packet = createTsPacket(0x101, new Uint8Array())
+  packet[3] = 0x30
+  packet[4] = 1
+  packet[5] = randomAccess ? 0x40 : 0
+  packet.set(
+    [
+      0,
+      0,
+      1,
+      streamId,
+      0,
+      0,
+      0x80,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      9,
+      0xf0,
+      0,
+      0,
+      1,
+      nalType,
+    ],
+    6,
+  )
+  return packet
+}

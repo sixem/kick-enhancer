@@ -3,7 +3,10 @@ import test from 'node:test'
 
 import { ClipDownloadError } from '../../../src/features/clipDownloads/errors.ts'
 import { MAX_INPUT_BYTES } from '../../../src/features/clipDownloads/media/mediaTypes.ts'
-import { parseKickMediaPlaylist } from '../../../src/features/clipDownloads/media/playlist.ts'
+import {
+  parseKickMediaPlaylist,
+  selectKickVariant,
+} from '../../../src/features/clipDownloads/media/playlist.ts'
 
 const PLAYLIST_URL = 'https://clips.kick.com/clips/42/clip_test/playlist.m3u8'
 const ALLOW_KICK_MEDIA = (url) => url.hostname === 'clips.kick.com'
@@ -74,6 +77,24 @@ test('rejects unsafe and unsupported playlist layouts', () => {
     ],
     ['#EXTM3U', '#EXTINF:2,', 'https://example.com/1.ts', '#EXT-X-ENDLIST'],
     ['#EXTM3U', '#EXTINF:2,', '1.ts'],
+    ['#EXTM3U', '#EXTM3U', '#EXTINF:2,', '1.ts', '#EXT-X-ENDLIST'],
+    ['#EXTM3U', '#EXTINF:0x10,', '1.ts', '#EXT-X-ENDLIST'],
+    ['#EXTM3U', '#EXT-X-ENDLIST', '#EXTINF:2,', '1.ts'],
+    [
+      '#EXTM3U',
+      '#EXT-X-BYTERANGE:4@0',
+      '#EXT-X-BYTERANGE:5@0',
+      '#EXTINF:2,',
+      '1.ts',
+      '#EXT-X-ENDLIST',
+    ],
+    [
+      '#EXTM3U',
+      '#EXT-X-BYTERANGE:2@9007199254740991',
+      '#EXTINF:2,',
+      '1.ts',
+      '#EXT-X-ENDLIST',
+    ],
   ]
 
   for (const lines of invalidPlaylists) {
@@ -87,5 +108,44 @@ test('rejects unsafe and unsupported playlist layouts', () => {
         error instanceof ClipDownloadError &&
         error.code === 'unsupported-media',
     )
+  }
+})
+
+function variant(...lines) {
+  return selectKickVariant(['#EXTM3U', ...lines].join('\r\n'), {
+    isAllowedMediaUrl: ALLOW_KICK_MEDIA,
+    playlistUrl: PLAYLIST_URL,
+  })
+}
+
+test('selects the highest-bandwidth muxed H.264/AAC variant without downloading subtitles', () => {
+  assert.equal(
+    variant(
+      '#EXT-X-VERSION:4',
+      '#EXT-X-MEDIA:TYPE=SUBTITLES,LANGUAGE="en",URI="en.m3u8"',
+      '#EXT-X-STREAM-INF:BANDWIDTH=9000000,CODECS="hvc1.1,mp4a.40.2"',
+      'hevc.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=8000000,AUDIO="stereo"',
+      'split.m3u8',
+      '#EXT-X-STREAM-INF:RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2",BANDWIDTH=6286005,SUBTITLES="cc"',
+      'hd/playlist.m3u8?test=1',
+      '#EXT-X-STREAM-INF:BANDWIDTH=3000000',
+      'sd.m3u8',
+    ),
+    'https://clips.kick.com/clips/42/clip_test/hd/playlist.m3u8?test=1',
+  )
+})
+
+test('rejects malformed, encrypted, external and unsupported master playlists', () => {
+  const stream = '#EXT-X-STREAM-INF:BANDWIDTH=700000'
+  for (const lines of [
+    [stream],
+    [stream, 'https://example.com/clip.m3u8'],
+    ['#EXT-X-SESSION-KEY:METHOD=AES-128', stream, 'clip.m3u8'],
+    ['#EXT-X-STREAM-INF:BANDWIDTH=NaN', 'clip.m3u8'],
+    [`${stream},CODECS="mp4a.40.2"`, 'audio.m3u8'],
+    [stream, '#EXTINF:2,', '1.ts'],
+  ]) {
+    assert.throws(() => variant(...lines), { code: 'unsupported-media' })
   }
 })

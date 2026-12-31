@@ -18,7 +18,7 @@ const modernJavaScriptRules = {
 
 export default defineConfig(
   {
-    ignores: ['.dev/**', 'dist/**', 'HTML/**', 'references/**'],
+    ignores: ['.dev/**', 'dist/**', 'release/**', 'HTML/**', 'references/**'],
   },
   {
     files: ['**/*.{js,mjs,cjs}'],

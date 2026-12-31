@@ -40,9 +40,9 @@ export function App() {
           type="button"
         >
           {downloadActivity.activeCount > 0 ? (
-            <LoadingSpinnerIcon class="ke-icon kick-enhancer-download-button__icon ke-icon--spinner" />
+            <LoadingSpinnerIcon class="ke-icon kick-enhancer-button__icon ke-icon--spinner" />
           ) : (
-            <DownloadIcon class="ke-icon kick-enhancer-download-button__icon" />
+            <DownloadIcon class="ke-icon kick-enhancer-button__icon" />
           )}
           {downloadCount > 0 ? (
             <span

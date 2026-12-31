@@ -1,6 +1,7 @@
 export function installWebSocketPageHook(
   channel: string,
   collectMessages = false,
+  includeText = false,
 ) {
   const BRIDGE_SOURCE = 'kick-enhancer-chat-statistics'
   const INSTALL_RESULT_ATTRIBUTE = 'data-kick-enhancer-websocket-hook'
@@ -12,6 +13,8 @@ export function installWebSocketPageHook(
   const socketRecords = new Map<
     number,
     {
+      pusher: boolean
+      lastPing: number
       hookedSend: WebSocket['send']
       onClose: EventListener
       onError: EventListener
@@ -37,64 +40,152 @@ export function installWebSocketPageHook(
     }
   }
 
+  // The userscript serializes this hook. Project fields here so that even
+  // the page's postMessage listeners never receive a raw WebSocket frame.
+  function record(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+  }
+
+  function decode(value: unknown) {
+    if (typeof value === 'string') {
+      try {
+        value = JSON.parse(value) as unknown
+      } catch {
+        return
+      }
+    }
+    return record(value) ? value : undefined
+  }
+
+  function chatRoom(value: unknown): value is string {
+    return typeof value === 'string' && /^chatrooms\.\d{1,20}\.v2$/.test(value)
+  }
+
+  function validId(value: unknown): value is string | number {
+    return typeof value === 'number'
+      ? Number.isSafeInteger(value) && value > 0
+      : typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
+  }
+
+  function chatEvent(room: string, event: unknown, payload: unknown) {
+    if (!collectMessages) return
+    if (event === 'App\\Events\\MessageDeletedEvent' && includeText) {
+      const message = decode(payload)?.message
+      if (record(message) && validId(message.id)) {
+        return { event, data: { message: { id: message.id } } }
+      }
+      return
+    }
+    if (event !== 'App\\Events\\ChatMessageEvent') return
+    const data = decode(payload)
+    if (
+      !data ||
+      !validId(data.id) ||
+      !validId(data.chatroom_id) ||
+      room.split('.')[1] !== String(data.chatroom_id) ||
+      (data.type !== 'message' && data.type !== 'reply') ||
+      !record(data.sender) ||
+      !validId(data.sender.id)
+    )
+      return
+
+    return {
+      event,
+      data: {
+        id: data.id,
+        type: data.type,
+        chatroom_id: data.chatroom_id,
+        sender: { id: data.sender.id },
+        ...(includeText && typeof data.content === 'string'
+          ? { content: data.content }
+          : {}),
+      },
+    }
+  }
+
+  function projectFrame(frame: Record<string, unknown>, incoming: boolean) {
+    const { event, id, push } = frame
+    if (typeof event === 'string') {
+      if (event === 'pusher:ping' || event === 'pusher:pong') return { event }
+      if (!incoming) {
+        if (event !== 'pusher:subscribe' && event !== 'pusher:unsubscribe')
+          return
+        const room = decode(frame.data)?.channel
+        if (chatRoom(room)) return { event, data: { channel: room } }
+        return
+      }
+      if (!chatRoom(frame.channel)) return
+      if (event === 'pusher_internal:subscription_succeeded') {
+        return { event, channel: frame.channel }
+      }
+      const message = chatEvent(frame.channel, event, frame.data)
+      if (message) return { channel: frame.channel, ...message }
+      return
+    }
+
+    if (incoming && record(push) && chatRoom(push.channel)) {
+      if (record(push.unsubscribe)) {
+        return { push: { channel: push.channel, unsubscribe: {} } }
+      }
+      const publication = record(push.pub) ? push.pub.data : undefined
+      if (!record(publication)) return
+      const message = chatEvent(
+        push.channel,
+        publication.event,
+        publication.data,
+      )
+      if (message)
+        return { push: { channel: push.channel, pub: { data: message } } }
+      return
+    }
+
+    // Centrifugo timing needs only the request ID and method. Never copy
+    // connection options, tokens, subscription data, or server error details.
+    if (
+      typeof id !== 'number' ||
+      !Number.isSafeInteger(id) ||
+      id <= 0 ||
+      id > 0xffff_ffff
+    )
+      return
+    if (incoming && record(frame.error)) return { id, error: {} }
+    for (const method of [
+      'connect',
+      'subscribe',
+      'unsubscribe',
+      'refresh',
+      'sub_refresh',
+    ]) {
+      const command = frame[method]
+      if (!record(command)) continue
+      if (
+        !incoming &&
+        (method === 'subscribe' ||
+          method === 'unsubscribe' ||
+          method === 'sub_refresh')
+      ) {
+        if (!chatRoom(command.channel)) return
+        return { id, [method]: { channel: command.channel } }
+      }
+      return { id, [method]: {} }
+    }
+  }
+
   const postFrame = (
     socketId: number,
     direction: 'incoming' | 'outgoing',
     data: unknown,
   ) => {
-    if (typeof data !== 'string' || data.length > MAX_FRAME_LENGTH) {
-      return
+    if (typeof data !== 'string' || data.length > MAX_FRAME_LENGTH) return
+    const envelopes: Record<string, unknown>[] = []
+    for (const line of data.split('\n', 256)) {
+      const frame = decode(line)
+      if (!frame) continue
+      const safe = projectFrame(frame, direction === 'incoming')
+      if (safe) envelopes.push(safe)
     }
-
-    if (direction === 'incoming' && /"(?:event|pub)"\s*:/.test(data)) {
-      const envelopes: Record<string, unknown>[] = []
-      for (const line of data.split('\n')) {
-        let envelope: Record<string, unknown>
-        try {
-          const parsed: unknown = JSON.parse(line)
-          if (
-            typeof parsed !== 'object' ||
-            parsed === null ||
-            Array.isArray(parsed)
-          )
-            continue
-          envelope = parsed as Record<string, unknown>
-        } catch {
-          continue
-        }
-        const push = envelope.push
-        const publication =
-          typeof push === 'object' && push !== null && 'pub' in push
-        const eventName = envelope.event
-        const pusherEvent =
-          typeof eventName === 'string' &&
-          !eventName.startsWith('pusher:') &&
-          !eventName.startsWith('pusher_internal:')
-        if (publication || pusherEvent) {
-          if (!collectMessages) continue
-          const channelName =
-            publication && 'channel' in push ? push.channel : envelope.channel
-          if (
-            typeof channelName !== 'string' ||
-            !/^chatrooms\.\d+\.v2$/.test(channelName)
-          )
-            continue
-        }
-        envelopes.push(envelope)
-      }
-      // Keep native batches together and avoid cloning the raw payload too.
-      if (envelopes.length) {
-        post({ data: '', envelopes, direction, socketId, type: 'frame' })
-      }
-      return
-    }
-
-    post({
-      data,
-      direction,
-      socketId,
-      type: 'frame',
-    })
+    if (envelopes.length)
+      post({ envelopes, direction, socketId, type: 'frame' })
   }
 
   const releaseSocket = (socketId: number) => {
@@ -129,6 +220,11 @@ export function installWebSocketPageHook(
   }
 
   const captureSocket = (socket: WebSocket) => {
+    const url = new URL(socket.url)
+    const pusher =
+      url.origin === 'wss://ws-us2.pusher.com' &&
+      url.pathname.startsWith('/app/')
+    if (!pusher && url.origin !== 'wss://websockets.kick.com') return
     const socketId = nextSocketId
     nextSocketId += 1
     const originalOwnSendDescriptor = Object.getOwnPropertyDescriptor(
@@ -171,6 +267,8 @@ export function installWebSocketPageHook(
       socket.addEventListener('error', onError)
       socket.addEventListener('close', onClose)
       socketRecords.set(socketId, {
+        pusher,
+        lastPing: -Infinity,
         hookedSend,
         onClose,
         onError,
@@ -235,6 +333,7 @@ export function installWebSocketPageHook(
         typeof command.enabled === 'boolean'
       ) {
         collectMessages = command.enabled
+        includeText = collectMessages && command.includeText === true
         return
       }
 
@@ -248,11 +347,18 @@ export function installWebSocketPageHook(
 
       const record = socketRecords.get(command.socketId as number)
 
-      if (!record || record.socket.readyState !== NativeWebSocket.OPEN) {
+      const now = performance.now()
+      if (
+        !collectMessages ||
+        !record?.pusher ||
+        now - record.lastPing < 1000 ||
+        record.socket.readyState !== NativeWebSocket.OPEN
+      ) {
         return
       }
 
       try {
+        record.lastPing = now
         record.socket.send(PUSHER_PING_FRAME)
       } catch {
         // Failed probes are handled by the statistics timeout.
@@ -280,6 +386,7 @@ export function installWebSocketPageHook(
 
     window.addEventListener('message', onBridgeMessage)
     installScript?.setAttribute(INSTALL_RESULT_ATTRIBUTE, 'true')
+    return true
   } catch {
     window.removeEventListener('message', onBridgeMessage)
 

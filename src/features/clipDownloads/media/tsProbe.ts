@@ -163,3 +163,47 @@ function parseStreamTypes(section: Uint8Array) {
 function unsupported(message: string): never {
   throw new ClipDownloadError('unsupported-media', message)
 }
+
+// A byte range can start between keyframes. Only a video PES can establish
+// a safe fragment boundary, even when audio packets also mark random access.
+export function findVideoStart(
+  bytes: Uint8Array,
+): 'first' | 'later' | undefined {
+  if (!bytes.length || bytes.length % TS_PACKET_BYTES !== 0) {
+    unsupported('The clip contains an incomplete transport packet.')
+  }
+
+  let first = true
+  for (let start = 0; start < bytes.length; start += TS_PACKET_BYTES) {
+    if (bytes[start] !== 0x47)
+      unsupported('The clip contains an invalid transport packet.')
+    if ((bytes[start + 1] & 0xc0) !== 0x40 || !(bytes[start + 3] & 0x10))
+      continue
+
+    const end = start + TS_PACKET_BYTES
+    const adaptation = (bytes[start + 3] & 0x20) !== 0
+    const pes = start + 4 + (adaptation ? 1 + bytes[start + 4] : 0)
+    if (
+      pes + 9 > end ||
+      bytes[pes] !== 0 ||
+      bytes[pes + 1] !== 0 ||
+      bytes[pes + 2] !== 1 ||
+      (bytes[pes + 3] & 0xf0) !== 0xe0
+    )
+      continue
+
+    if (adaptation && bytes[start + 4] && bytes[start + 5] & 0x40) {
+      return first ? 'first' : 'later'
+    }
+
+    // Some encoders omit the random access flag. Check for an H.264
+    // sequence parameter set or IDR slice in the first video packet.
+    for (let i = pes + 9 + bytes[pes + 8]; i + 3 < end; i++) {
+      if (bytes[i] || bytes[i + 1] || bytes[i + 2] !== 1) continue
+      const type = bytes[i + 3] & 0x1f
+      if (type === 7 || type === 5) return first ? 'first' : 'later'
+      if (type === 1) break
+    }
+    first = false
+  }
+}

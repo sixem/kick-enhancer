@@ -70,16 +70,10 @@
 .kick-enhancer-download-button {
   overflow: visible;
 
-  &__icon {
-    width: 1.25rem;
-    height: 1.25rem;
-    pointer-events: none;
-  }
-
   &__badge {
     position: absolute;
-    top: -0.3rem;
-    right: -0.3rem;
+    top: 0;
+    right: 0;
     display: grid;
     min-width: 1rem;
     height: 1rem;
@@ -95,11 +89,11 @@
   }
 
   &.needs-attention {
-    box-shadow: inset 0 0 0 1px #53fc18;
+    color: #53fc18;
   }
 
   &.is-error {
-    box-shadow: inset 0 0 0 1px #ff6b6b;
+    color: #ff6b6b;
   }
 }
 
@@ -119,7 +113,7 @@
 }
 
 html:is([data-theme='next'], [data-ke-classic]) {
-  [data-kick-enhancer='top-nav-button'] {
+  .kick-enhancer-button {
     background: transparent;
 
     &:hover::after {
@@ -133,7 +127,7 @@ html:is([data-theme='next'], [data-ke-classic]) {
 }
 
 @include kick-theme.next {
-  [data-kick-enhancer='top-nav-button'] {
+  .kick-enhancer-button {
     width: 3rem;
     height: 3rem;
     border-radius: var(--edge-radius-md, 0.5rem);

@@ -1,3 +1,4 @@
+import { readPageValue } from '../../../extension/bridge.ts'
 import { observeOutsideSubtrees } from '../../../dom/observeOutsideSubtrees.ts'
 import { type Dispose } from '../../../lifecycle.ts'
 import { isValidClipId, type ClipSelectionHandler } from '../clipCards.ts'
@@ -47,6 +48,12 @@ type MountAction = (
 // The clip modal leaves the URL on the grid. Only the current player's
 // wrapper carries its clip ID, including when KICK replaces the player.
 export function getPopupClipId(popup: HTMLElement) {
+  if (import.meta.env?.MODE !== 'extension') return readPopupClipId(popup)
+  const id = readPageValue(popup, 'clip')
+  return id && isValidClipId(id) ? id : undefined
+}
+
+export function readPopupClipId(popup: HTMLElement) {
   if (!popup.isConnected || popup.dataset.state !== 'open') return
   const videos = popup.querySelectorAll('video')
   if (videos.length !== 1) return

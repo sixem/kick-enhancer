@@ -4,3 +4,4 @@ HTML/
 node_modules/
 pnpm-lock.yaml
 references/
+release/

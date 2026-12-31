@@ -72,7 +72,7 @@ export function AboutTab({ onImportError, onImportRequest }: AboutTabProps) {
         <p className="ke-about__version">Version {packageMetadata.version}</p>
       </div>
       <p className="ke-about__description">
-        A userscript that makes KICK cleaner and puts useful viewing information
+        KICK Enhancer makes KICK cleaner and puts useful viewing information
         back in sight.
       </p>
       <div className="ke-about__actions">

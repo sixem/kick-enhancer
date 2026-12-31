@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { inspectTransportStream } from '../../../src/features/clipDownloads/media/tsProbe.ts'
+import {
+  findVideoStart,
+  inspectTransportStream,
+} from '../../../src/features/clipDownloads/media/tsProbe.ts'
 import {
   concatBytes,
   createPatSection,
   createPmtSection,
   createTsPacket,
+  pesPacket,
 } from './_support/mediaFixtures.mjs'
 
 test('identifies H.264, AAC, and timed ID3 from a bounded TS probe', () => {
@@ -30,5 +34,20 @@ test('identifies H.264, AAC, and timed ID3 from a bounded TS probe', () => {
   assert.throws(
     () => inspectTransportStream(unsupported),
     /unsupported transport-stream codecs/i,
+  )
+})
+
+test('distinguishes independent video ranges from partial groups of pictures', () => {
+  const audio = pesPacket(0xc0, true, 0x67)
+  const delta = pesPacket(0xe0, false, 0x41)
+  const key = pesPacket(0xe0, true, 0x06)
+  assert.equal(findVideoStart(concatBytes(audio, delta)), undefined)
+  assert.equal(findVideoStart(concatBytes(audio, key)), 'first')
+  assert.equal(findVideoStart(concatBytes(delta, key)), 'later')
+  assert.equal(findVideoStart(pesPacket(0xe0, false, 0x67)), 'first')
+  assert.equal(findVideoStart(pesPacket(0xe0, false, 0x65)), 'first')
+  assert.throws(
+    () => findVideoStart(key.subarray(1)),
+    /incomplete transport packet/,
   )
 })

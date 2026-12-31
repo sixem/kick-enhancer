@@ -15,7 +15,7 @@ import {
   type ClipMetadata,
   type HlsTsPlan,
 } from './mediaTypes.ts'
-import { parseKickMediaPlaylist } from './playlist.ts'
+import { parseKickMediaPlaylist, selectKickVariant } from './playlist.ts'
 import { inspectTransportStream } from './tsProbe.ts'
 
 const MAX_API_RESPONSE_BYTES = 256 * 1024
@@ -42,12 +42,9 @@ export async function inspectClip(
     )
   }
 
-  const apiUrl = new URL(
-    `/api/v2/clips/${encodeURIComponent(clipId)}/play`,
-    pageUrl,
-  )
-  const response = await fetchImplementation(apiUrl.href, {
-    credentials: 'same-origin',
+  const apiUrl = `https://web.kick.com/api/v1/clips/${encodeURIComponent(clipId)}`
+  const response = await fetchImplementation(apiUrl, {
+    credentials: 'omit',
     headers: {
       Accept: 'application/json',
     },
@@ -73,8 +70,8 @@ export async function inspectClip(
     MAX_API_RESPONSE_BYTES,
   )
   const payload = parseJson(responseBytes)
-  const clip = getRecord(payload.clip)
-  const clipUrlValue = clip?.clip_url
+  const clip = getRecord(payload.data)
+  const clipUrlValue = clip?.playback_url
 
   if (!clip || typeof clipUrlValue !== 'string') {
     throw new ClipDownloadError(
@@ -83,9 +80,14 @@ export async function inspectClip(
     )
   }
 
-  validateResponseClipId(clip, clipId)
+  if (clip.id !== clipId) {
+    throw new ClipDownloadError(
+      'clip-unavailable',
+      'KICK returned information for a different clip.',
+    )
+  }
 
-  const clipUrl = toAllowedMediaUrl(clipUrlValue)
+  const clipUrl = toAllowedMediaUrl(clipUrlValue, clipId)
   const initialProbe = await fetchInitialMediaProbe(
     clipUrl.href,
     INITIAL_PROBE_BYTES,
@@ -96,19 +98,27 @@ export async function inspectClip(
   let plan
 
   if (probeText.startsWith('#EXTM3U')) {
-    if (
-      initialProbe.totalBytes > MAX_PLAYLIST_BYTES ||
-      initialProbe.totalBytes !== initialProbe.bytes.byteLength
-    ) {
-      throw new ClipDownloadError(
-        'unsupported-media',
-        'The clip playlist exceeds the safe inspection limit.',
+    validatePlaylistSize(initialProbe)
+    const variant = selectKickVariant(probeText, {
+      isAllowedMediaUrl: (url) => isClipMediaUrl(url, clipId),
+      playlistUrl: clipUrl.href,
+    })
+    let mediaText = probeText
+    if (variant) {
+      const media = await fetchInitialMediaProbe(
+        variant,
+        MAX_PLAYLIST_BYTES,
+        signal,
+        fetchImplementation,
       )
+      validatePlaylistSize(media)
+      mediaText = new TextDecoder().decode(media.bytes)
     }
 
-    plan = parseKickMediaPlaylist(probeText, {
-      isAllowedMediaUrl,
-      playlistUrl: clipUrl.href,
+    // Resolve one master only. Nested playlists are not media segments.
+    plan = parseKickMediaPlaylist(mediaText, {
+      isAllowedMediaUrl: (url) => isClipMediaUrl(url, clipId),
+      playlistUrl: variant ?? clipUrl.href,
     })
     await validateTransportStreamPlan(plan, signal, fetchImplementation)
   } else {
@@ -153,6 +163,21 @@ export async function inspectClip(
     clipId,
     metadata: normalizeMetadata(clip, pageUrl),
     plan,
+  }
+}
+
+function validatePlaylistSize(probe: {
+  totalBytes: number
+  bytes: Uint8Array
+}) {
+  if (
+    probe.totalBytes > MAX_PLAYLIST_BYTES ||
+    probe.totalBytes !== probe.bytes.byteLength
+  ) {
+    throw new ClipDownloadError(
+      'unsupported-media',
+      'The clip playlist exceeds the safe inspection limit.',
+    )
   }
 }
 
@@ -214,27 +239,7 @@ function normalizeMetadata(
     publishedAt: safeTimestamp(clip.created_at),
     thumbnailUrl: safeThumbnailUrl(clip.thumbnail_url ?? clip.thumbnail),
     title: firstSafeString(clip.title),
-    viewCount: safeCount(clip.views),
-  }
-}
-
-function validateResponseClipId(
-  clip: Record<string, unknown>,
-  expectedClipId: string,
-) {
-  const declaredIds = [clip.id, clip.clip_id].filter(
-    (value): value is string =>
-      typeof value === 'string' && value.startsWith('clip_'),
-  )
-
-  if (
-    declaredIds.length > 0 &&
-    declaredIds.some((value) => value !== expectedClipId)
-  ) {
-    throw new ClipDownloadError(
-      'clip-unavailable',
-      'KICK returned information for a different clip.',
-    )
+    viewCount: safeCount(clip.views_count ?? clip.views),
   }
 }
 
@@ -320,7 +325,14 @@ function safeThumbnailUrl(value: unknown) {
   }
 }
 
-function toAllowedMediaUrl(value: string) {
+function isClipMediaUrl(url: URL, clipId: string) {
+  // Direct files may have no ID. KICK's clip directories identify the owner
+  // of a playlist or segment even when the URL is relative to a master.
+  const pathId = /^\/clips\/[^/]+\/(clip_[^/]+)\//.exec(url.pathname)?.[1]
+  return isAllowedMediaUrl(url) && (!pathId || pathId === clipId)
+}
+
+function toAllowedMediaUrl(value: string, clipId: string) {
   let url: URL
 
   try {
@@ -332,7 +344,7 @@ function toAllowedMediaUrl(value: string) {
     )
   }
 
-  if (!isAllowedMediaUrl(url)) {
+  if (!isClipMediaUrl(url, clipId)) {
     throw new ClipDownloadError(
       'unsupported-media',
       'KICK returned an untrusted clip media URL.',

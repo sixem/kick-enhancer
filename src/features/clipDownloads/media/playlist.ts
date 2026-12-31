@@ -23,8 +23,6 @@ const UNSUPPORTED_TAGS = [
 ] as const
 
 const ALLOWED_TAG_PREFIXES = [
-  '#EXTM3U',
-  '#EXT-X-ENDLIST',
   '#EXT-X-INDEPENDENT-SEGMENTS',
   '#EXT-X-MEDIA-SEQUENCE:',
   '#EXT-X-PLAYLIST-TYPE:',
@@ -32,6 +30,66 @@ const ALLOWED_TAG_PREFIXES = [
   '#EXT-X-TARGETDURATION:',
   '#EXT-X-VERSION:',
 ] as const
+
+// KICK's player can receive a master with subtitle renditions and one or
+// more video streams. Only fetch the best self-contained H.264/AAC stream.
+export function selectKickVariant(
+  text: string,
+  { isAllowedMediaUrl, playlistUrl }: PlaylistParserOptions,
+): string | undefined {
+  if (!text.includes('#EXT-X-STREAM-INF:')) return
+
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (lines.shift() !== '#EXTM3U') {
+    unsupported('The clip response is not an HLS playlist.')
+  }
+
+  let best: { url: string; bandwidth: number } | undefined
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (
+      line.startsWith('#EXT-X-VERSION:') ||
+      line === '#EXT-X-INDEPENDENT-SEGMENTS' ||
+      line.startsWith('#EXT-X-MEDIA:')
+    )
+      continue
+
+    if (!line.startsWith('#EXT-X-STREAM-INF:')) {
+      unsupported('The clip uses an unsupported master playlist layout.')
+    }
+    const path = lines[++i]
+    if (!path || path.startsWith('#')) {
+      unsupported('The clip playlist is missing a stream URL.')
+    }
+
+    const attributes = line.slice('#EXT-X-STREAM-INF:'.length)
+    const codecs = /(?:^|,)CODECS="([^"]+)"/.exec(attributes)?.[1]
+    if (
+      /(?:^|,)AUDIO=/.test(attributes) ||
+      (codecs && (!/\bavc1\b/i.test(codecs) || !/\bmp4a\b/i.test(codecs)))
+    )
+      continue
+
+    const bandwidth = Number(
+      /(?:^|,)BANDWIDTH=(\d+)(?:,|$)/.exec(attributes)?.[1],
+    )
+    if (!Number.isSafeInteger(bandwidth) || bandwidth <= 0) {
+      unsupported('The clip stream has an invalid bandwidth.')
+    }
+
+    const url = toUrl(path, playlistUrl)
+    if (!isAllowedMediaUrl(url)) {
+      unsupported('The playlist contains an untrusted stream URL.')
+    }
+    if (!best || bandwidth > best.bandwidth) best = { url: url.href, bandwidth }
+  }
+
+  if (!best) unsupported('The clip has no supported video and audio stream.')
+  return best.url
+}
 
 // Fail closed on HLS layouts the transmuxing pipeline has not been tested to
 // interpret safely.
@@ -51,7 +109,7 @@ export function parseKickMediaPlaylist(
       }>
     | undefined
 
-  if (lines[0]?.trim() !== '#EXTM3U') {
+  if (lines.shift()?.trim() !== '#EXTM3U') {
     unsupported('The clip response is not an HLS playlist.')
   }
 
@@ -60,6 +118,10 @@ export function parseKickMediaPlaylist(
 
     if (!line) {
       continue
+    }
+
+    if (ended) {
+      unsupported('The playlist contains data after its end marker.')
     }
 
     if (line === '#EXT-X-ENDLIST') {
@@ -75,7 +137,11 @@ export function parseKickMediaPlaylist(
       const durationText = line.slice('#EXTINF:'.length).split(',')[0]
       const duration = Number(durationText)
 
-      if (!Number.isFinite(duration) || duration <= 0) {
+      if (
+        !/^\d+(?:\.\d+)?$/.test(durationText) ||
+        !Number.isFinite(duration) ||
+        duration <= 0
+      ) {
         unsupported('The playlist contains an invalid segment duration.')
       }
 
@@ -84,6 +150,10 @@ export function parseKickMediaPlaylist(
     }
 
     if (line.startsWith('#EXT-X-BYTERANGE:')) {
+      if (pendingRange) {
+        unsupported('The segment contains multiple byte ranges.')
+      }
+
       const match = /^#EXT-X-BYTERANGE:(\d+)@(\d+)$/.exec(line)
 
       if (!match) {
@@ -112,7 +182,7 @@ export function parseKickMediaPlaylist(
       }
 
       if (!ALLOWED_TAG_PREFIXES.some((tag) => line.startsWith(tag))) {
-        unsupported(`The clip uses an unsupported HLS tag: ${line}`)
+        unsupported('The clip uses an unsupported HLS tag.')
       }
 
       continue
@@ -126,7 +196,7 @@ export function parseKickMediaPlaylist(
       unsupported('The clip contains too many media segments.')
     }
 
-    const mediaUrl = new URL(line, playlistUrl)
+    const mediaUrl = toUrl(line, playlistUrl.href)
 
     if (!isAllowedMediaUrl(mediaUrl)) {
       unsupported('The playlist contains an untrusted media URL.')
@@ -181,7 +251,7 @@ export function parseKickMediaPlaylist(
 }
 
 function validateRange(offset: number, length: number) {
-  const inclusiveEnd = offset + length - 1
+  const inclusiveEnd = offset + (length - 1)
 
   if (
     !Number.isSafeInteger(offset) ||
@@ -230,9 +300,9 @@ function validateNonOverlappingRanges(
   }
 }
 
-function toUrl(value: string) {
+function toUrl(value: string, base?: string) {
   try {
-    return new URL(value)
+    return new URL(value, base)
   } catch {
     unsupported('The clip playlist URL is invalid.')
   }

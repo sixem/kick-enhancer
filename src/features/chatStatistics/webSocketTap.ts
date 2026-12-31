@@ -1,3 +1,4 @@
+import { readPageValue } from '../../extension/bridge.ts'
 import { type Dispose } from '../../lifecycle.ts'
 import { type WebSocketTapEvent } from './types.ts'
 import { installWebSocketPageHook } from './webSocketPageHook.ts'
@@ -5,7 +6,7 @@ import { installWebSocketPageHook } from './webSocketPageHook.ts'
 type TapListener = (event: WebSocketTapEvent) => void
 const BRIDGE_SOURCE = 'kick-enhancer-chat-statistics'
 const INSTALL_RESULT_ATTRIBUTE = 'data-kick-enhancer-websocket-hook'
-const MAX_FRAME_LENGTH = 256 * 1024
+const MAX_ENVELOPES = 256
 
 type WebSocketHost = {
   document: Document
@@ -26,9 +27,10 @@ export class WebSocketTap {
   readonly #knownSocketIds = new Set<number>()
   readonly #listeners = new Set<TapListener>()
   readonly #messageHost: WebSocketMessageHost
-  readonly #channel = createBridgeChannel()
+  #channel = createBridgeChannel()
   #installed = false
   #collectionEnabled = false
+  #includeText = false
 
   constructor(
     host: WebSocketHost,
@@ -54,23 +56,21 @@ export class WebSocketTap {
       }
 
       this.#messageHost.addEventListener('message', this.#handleBridgeMessage)
-      const script = this.#host.document.createElement('script')
-      let installed = false
-
-      try {
-        script.textContent = `try { (${installWebSocketPageHook.toString()})(${JSON.stringify(this.#channel)}, ${this.#collectionEnabled}) } catch {}`
-        installTarget.append(script)
-        installed = script.getAttribute(INSTALL_RESULT_ATTRIBUTE) === 'true'
-      } finally {
-        script.remove()
-      }
-
-      if (!installed) {
-        this.#messageHost.removeEventListener(
-          'message',
-          this.#handleBridgeMessage,
-        )
-        return false
+      if (import.meta.env?.MODE === 'extension') {
+        const channel = readPageValue(installTarget, 'socket')
+        if (!channel) throw new Error('Missing page socket hook')
+        this.#channel = channel
+      } else {
+        const script = this.#host.document.createElement('script')
+        try {
+          script.textContent = `try { (${installWebSocketPageHook.toString()})(${JSON.stringify(this.#channel)}, ${this.#collectionEnabled}, ${this.#includeText}) } catch {}`
+          installTarget.append(script)
+          if (script.getAttribute(INSTALL_RESULT_ATTRIBUTE) !== 'true') {
+            throw new Error('Failed to install socket hook')
+          }
+        } finally {
+          script.remove()
+        }
       }
 
       this.#installed = true
@@ -84,8 +84,13 @@ export class WebSocketTap {
     }
   }
 
-  setCollectionEnabled(enabled: boolean) {
-    if (this.#collectionEnabled === enabled) return
+  setCollectionEnabled(enabled: boolean, includeText = false) {
+    if (
+      this.#collectionEnabled === enabled &&
+      this.#includeText === includeText
+    )
+      return
+    this.#includeText = includeText
     this.#collectionEnabled = enabled
     if (!this.#installed) return
 
@@ -95,6 +100,7 @@ export class WebSocketTap {
         source: BRIDGE_SOURCE,
         type: 'collection',
         enabled,
+        includeText,
       },
       this.#host.location.origin,
     )
@@ -188,17 +194,18 @@ export class WebSocketTap {
       if (
         data.type !== 'frame' ||
         (data.direction !== 'incoming' && data.direction !== 'outgoing') ||
-        typeof data.data !== 'string' ||
-        data.data.length > MAX_FRAME_LENGTH
+        data.data !== undefined ||
+        !Array.isArray(data.envelopes) ||
+        !data.envelopes.length ||
+        data.envelopes.length > MAX_ENVELOPES ||
+        !data.envelopes.every(isRecord)
       ) {
         return null
       }
 
       return {
-        data: data.data,
-        ...(Array.isArray(data.envelopes) && data.envelopes.every(isRecord)
-          ? { envelopes: data.envelopes }
-          : {}),
+        data: '',
+        envelopes: data.envelopes,
         direction: data.direction,
         observedAt,
         socketId: data.socketId,
