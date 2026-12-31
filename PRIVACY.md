@@ -10,9 +10,13 @@ KICK Enhancer processes messages locally on KICK's chat connections (websockets.
 
 With chat statistics enabled, the extension uses message IDs, message types and sender IDs to count messages and active chatters. Statistics do not require chat text. When you enable deleted-message display, the extension also keeps recent chat text in memory and matches deletion events by message ID so you can still read deleted messages.
 
-When you select a clip, the extension requests clip details and media from KICK. It processes the video in your browser and saves the MP4 through your browser's download feature. Clip details can include the clip URL, title, thumbnail and creator's username.
+When you select a clip, the extension requests clip details and media from KICK. It processes the video in your browser and saves the MP4 through your browser's download feature or to a file you select. Clip details can include the clip URL, title, thumbnail and creator's username.
 
 ## Storage and controls
+
+For VOD downloads, the extension requests the public replay page, playlists and selected video segments from KICK without sending account credentials. It processes video locally and writes the MP4 to the file you choose. When direct saving is unavailable, the extension uses temporary storage on the kick.com origin and hands the completed file to the browser for download. Scripts on that origin may be able to access the temporary video. The extension schedules removal after 30 minutes and checks for leftover files older than a day on the next temporary download. Clearing KICK site data also removes these temporary files.
+
+When **Resume after reload** is enabled, the extension also saves completed VOD segments, the replay ID, quality, time range, progress and integrity checks in temporary storage on kick.com. Scripts on that site may be able to access this data. It does not store your chosen file name, path or file handle for recovery. It clears saved segments on completion, cancellation or **Discard progress** and checks for interrupted downloads older than 24 hours the next time you open a VOD download. Clearing KICK site data also removes recovery data.
 
 The extension saves preferences in local extension storage. You can change them in K+ or reset them to defaults. The chat cache is limited by your settings. Turning off deleted-message display clears that cache. Chat statistics, clip jobs and diagnostic information are held in memory and cleared when the page is unloaded.
 

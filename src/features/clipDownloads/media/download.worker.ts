@@ -20,11 +20,6 @@ worker.onmessage = (event: MessageEvent<DownloadWorkerRequest>) => {
   const message = event.data
 
   try {
-    if (message.type === 'cancel') {
-      worker.close()
-      return
-    }
-
     if (message.type === 'push') {
       session.push(new Uint8Array(message.bytes))
       respond({
@@ -50,8 +45,7 @@ worker.onmessage = (event: MessageEvent<DownloadWorkerRequest>) => {
     )
   } catch {
     respond({
-      message: 'The clip could not be converted to MP4.',
-      requestId: message.type === 'cancel' ? undefined : message.requestId,
+      requestId: message.requestId,
       type: 'error',
     })
   }

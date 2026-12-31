@@ -2,6 +2,7 @@ import type { ComponentChildren, JSX } from 'preact'
 import { useCallback, useEffect, useRef } from 'preact/hooks'
 
 import { calculateScrollOverflow } from './scrollOverflow'
+import { trackScrollThumb } from './scrollThumb'
 import { joinClassNames } from './utils'
 
 export type ScrollbarVariant = 'compact' | 'default' | 'overlay'
@@ -45,8 +46,7 @@ export function ScrollArea({
   const rootRef = useRef<HTMLDivElement | null>(null)
   const thumbRef = useRef<HTMLDivElement | null>(null)
   const animationFrameRef = useRef<number | null>(null)
-  const thumbSizeRef = useRef(minimumThumbSize)
-  const thumbVisibleRef = useRef(false)
+  const motionRef = useRef<ReturnType<typeof trackScrollThumb> | null>(null)
   const dragRef = useRef<{
     pointerId: number
     startClientY: number
@@ -65,8 +65,9 @@ export function ScrollArea({
     const viewportHeight = viewport.clientHeight
     const contentHeight = viewport.scrollHeight
     const maximumScrollTop = Math.max(0, contentHeight - viewportHeight)
+    const scrollTop = viewport.scrollTop
     const overflow = calculateScrollOverflow(
-      viewport.scrollTop,
+      scrollTop,
       viewportHeight,
       contentHeight,
     )
@@ -77,11 +78,11 @@ export function ScrollArea({
       scrollIndicators && overflow.bottom,
     )
 
+    const motion = motionRef.current
     if (viewportHeight <= 0 || maximumScrollTop <= 0) {
-      thumbVisibleRef.current = false
+      motion?.cancel()
+      motionRef.current = null
       thumb.removeAttribute('data-visible')
-      thumb.style.height = ''
-      thumb.style.transform = ''
       return
     }
 
@@ -94,15 +95,22 @@ export function ScrollArea({
       ),
     )
     const maximumOffset = Math.max(0, viewportHeight - nextSize)
-    const nextOffset = Math.round(
-      (viewport.scrollTop / maximumScrollTop) * maximumOffset,
-    )
-
-    thumbSizeRef.current = nextSize
-    thumbVisibleRef.current = true
-    thumb.dataset.visible = 'true'
-    thumb.style.height = `${nextSize}px`
-    thumb.style.transform = `translateY(${nextOffset}px)`
+    if (
+      !motion ||
+      motion.size !== nextSize ||
+      motion.travel !== maximumOffset
+    ) {
+      motion?.cancel()
+      thumb.dataset.visible = 'true'
+      thumb.style.height = `${nextSize}px`
+      motionRef.current = trackScrollThumb(
+        viewport,
+        thumb,
+        nextSize,
+        maximumOffset,
+      )
+    }
+    motionRef.current?.sync(scrollTop, maximumScrollTop)
   }, [minimumThumbSize, scrollIndicators])
 
   const scheduleThumbUpdate = useCallback(() => {
@@ -159,6 +167,8 @@ export function ScrollArea({
 
     return () => {
       resizeObserver?.disconnect()
+      motionRef.current?.cancel()
+      motionRef.current = null
 
       if (animationFrameRef.current !== null) {
         window.cancelAnimationFrame(animationFrameRef.current)
@@ -187,7 +197,7 @@ export function ScrollArea({
     (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
       const viewport = viewportRef.current
 
-      if (event.button !== 0 || !viewport || !thumbVisibleRef.current) {
+      if (event.button !== 0 || !viewport || !motionRef.current) {
         return
       }
 
@@ -210,7 +220,8 @@ export function ScrollArea({
       const drag = dragRef.current
       const viewport = viewportRef.current
 
-      if (!drag || drag.pointerId !== event.pointerId || !viewport) {
+      const motion = motionRef.current
+      if (!drag || drag.pointerId !== event.pointerId || !viewport || !motion) {
         return
       }
 
@@ -218,10 +229,7 @@ export function ScrollArea({
         0,
         viewport.scrollHeight - viewport.clientHeight,
       )
-      const maximumThumbOffset = Math.max(
-        1,
-        viewport.clientHeight - thumbSizeRef.current,
-      )
+      const maximumThumbOffset = Math.max(1, motion.travel)
       const pointerDelta = event.clientY - drag.startClientY
       const scrollDelta = (pointerDelta * maximumScrollTop) / maximumThumbOffset
 

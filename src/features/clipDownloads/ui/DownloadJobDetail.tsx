@@ -1,10 +1,12 @@
 import type { ComponentChildren } from 'preact'
 
-import { Button, TextField } from '../../../components/forms'
+import { getSavePicker } from '../manager/diskOutput'
+import { Button, SelectBox, TextField, Toggle } from '../../../components/forms'
 import { LoadingSpinnerIcon } from '../../../icons'
 import {
   formatBytes,
   formatDuration,
+  formatTimestamp,
   formatFetchingStatus,
   formatPhase,
 } from './downloadFormatting'
@@ -34,13 +36,16 @@ export function DownloadJobDetail({ job, onRemove }: DownloadJobDetailProps) {
         role="status"
       >
         <LoadingSpinnerIcon class="ke-icon ke-download-detail-loading__icon ke-icon--spinner" />
-        <p>Loading clip…</p>
+        <p>{job.isVod ? 'Loading VOD…' : 'Loading clip…'}</p>
+        {job.isVod ? (
+          <Button onClick={() => downloadManager.cancel(job.id)}>Cancel</Button>
+        ) : null}
       </section>
     )
   }
 
   return (
-    <article className="ke-download-detail">
+    <article className={`ke-download-detail${job.isVod ? ' is-vod' : ''}`}>
       <section
         className={`ke-download-detail__summary${
           job.thumbnailUrl ? '' : ' has-no-thumbnail'
@@ -77,7 +82,11 @@ export function DownloadJobDetail({ job, onRemove }: DownloadJobDetailProps) {
                 {job.channel ? (
                   <a
                     className="ke-download-detail__title-link"
-                    href={`https://kick.com/${encodeURIComponent(job.channel)}/clips/${encodeURIComponent(job.clipId)}`}
+                    href={
+                      job.isVod
+                        ? job.pageUrl
+                        : `https://kick.com/${encodeURIComponent(job.channel)}/clips/${encodeURIComponent(job.clipId)}`
+                    }
                     rel="noreferrer"
                     target="_blank"
                   >
@@ -133,6 +142,9 @@ export function DownloadJobDetail({ job, onRemove }: DownloadJobDetailProps) {
         <ReadyView job={job} onRemove={onRemove} />
       ) : null}
 
+      {job.status === 'choosing' ? (
+        <StatusPanel message="Choose where to save the MP4." />
+      ) : null}
       {job.status === 'queued' ? (
         <StatusPanel
           message={`Waiting in queue${
@@ -148,7 +160,11 @@ export function DownloadJobDetail({ job, onRemove }: DownloadJobDetailProps) {
       {job.status === 'completed' ? (
         <TerminalView
           job={job}
-          message={`Sent ${job.filename} to your browser’s downloads.`}
+          message={
+            job.savedToDisk
+              ? `Saved ${job.filename}.`
+              : `Sent ${job.filename} to your browser’s downloads.`
+          }
           onRemove={onRemove}
           primaryLabel="Download again"
         />
@@ -157,7 +173,7 @@ export function DownloadJobDetail({ job, onRemove }: DownloadJobDetailProps) {
       {job.status === 'failed' ? (
         <TerminalView
           job={job}
-          message={job.error?.message ?? 'The clip download failed.'}
+          message={job.error?.message ?? 'The download failed.'}
           onRemove={onRemove}
           primaryLabel="Retry"
         />
@@ -184,6 +200,7 @@ function ReadyView({ job, onRemove }: DownloadJobDetailProps) {
         downloadManager.requestDownload(job.id)
       }}
     >
+      {job.vod ? <VodFields job={job} /> : null}
       <TextField
         label="File name"
         maxLength={180}
@@ -193,25 +210,123 @@ function ReadyView({ job, onRemove }: DownloadJobDetailProps) {
       />
 
       <div className="ke-download-actions">
-        <Button className="ke-button--primary" type="submit">
-          Download MP4
+        <Button
+          className="ke-button--primary"
+          type="submit"
+          disabled={job.isVod && (!job.vod?.range || job.vod.changed)}
+        >
+          {job.vod?.recovery?.saved ? 'Resume MP4' : 'Download MP4'}
         </Button>
-        <Button onClick={() => onRemove(job.id)}>Remove</Button>
+        {!job.isVod && getSavePicker() ? (
+          <Button onClick={() => downloadManager.requestDownload(job.id, true)}>
+            Save as…
+          </Button>
+        ) : null}
+        {job.vod?.recovery?.saved ? (
+          <Button
+            tone="danger"
+            onClick={() => void downloadManager.discardProgress(job.id)}
+          >
+            Discard progress
+          </Button>
+        ) : (
+          <Button onClick={() => onRemove(job.id)}>Remove</Button>
+        )}
       </div>
+      {job.error ? (
+        <p role="alert" className="ke-download-message is-error">
+          {job.error.message}
+        </p>
+      ) : null}
     </form>
   )
 }
 
+function VodFields({ job }: Readonly<{ job: DownloadJobSnapshot }>) {
+  const vod = job.vod
+  if (!vod) return null
+  const saved = vod.recovery?.saved
+  return (
+    <div className="ke-vod-fields">
+      <SelectBox
+        label="Quality"
+        disabled={!!saved}
+        value={vod.quality}
+        options={vod.choices.map(({ label }) => ({ label, value: label }))}
+        onValueChange={(quality) =>
+          downloadManager.updateVod(job.id, { quality })
+        }
+      />
+      <TextField
+        label="Start"
+        disabled={!!saved}
+        maxLength={9}
+        placeholder="0:00:00"
+        value={vod.from}
+        onValueChange={(from) => downloadManager.updateVod(job.id, { from })}
+      />
+      <TextField
+        label="End"
+        disabled={!!saved}
+        maxLength={9}
+        placeholder={formatTimestamp(vod.duration)}
+        value={vod.to}
+        onValueChange={(to) => downloadManager.updateVod(job.id, { to })}
+      />
+      {vod.changed ? (
+        <p className="ke-download-message is-error" role="alert">
+          The replay changed. Discard saved progress to download the current
+          version.
+        </p>
+      ) : saved ? (
+        <p className="ke-download-message" role="status">
+          {saved.completed} of {saved.total} segments saved. Resume rebuilds the
+          MP4 from these segments and downloads the rest.
+        </p>
+      ) : vod.range ? (
+        <div className="ke-vod-options">
+          <p className="ke-download-message">
+            {vod.from || vod.to
+              ? `Saving ${formatTimestamp(vod.range.start)} – ${formatTimestamp(vod.range.end)} at segment boundaries.`
+              : 'Full VOD. Enter times as h:mm:ss to save a shorter range.'}
+            {!getSavePicker() ? ' Uses temporary browser storage.' : ''}
+            {!vod.canRecover ? ' Resume after reload is unavailable.' : ''}
+          </p>
+          {vod.canRecover ? (
+            <Toggle
+              label="Resume after reload"
+              checked={vod.keepProgress}
+              onCheckedChange={(keepProgress) =>
+                downloadManager.updateVod(job.id, { keepProgress })
+              }
+              description={`About ${formatBytes(job.media?.estimatedBytes ?? 0)} extra disk space`}
+            />
+          ) : null}
+        </div>
+      ) : (
+        <p className="ke-download-message is-error" role="alert">
+          Enter a valid range between 0:00:00 and{' '}
+          {formatTimestamp(vod.duration)}.
+        </p>
+      )}
+    </div>
+  )
+}
+
 function ActiveView({ job }: Readonly<{ job: DownloadJobSnapshot }>) {
-  const total = job.media?.sourceBytes
-  const percentage =
-    total && total > 0
-      ? Math.min(100, (job.writtenBytes / total) * 100)
-      : undefined
+  const total = job.isVod
+    ? job.media?.logicalSegmentCount
+    : job.media?.sourceBytes
+  const value = job.isVod ? job.completedSegments : job.writtenBytes
+  const percentage = total ? Math.min(100, (value / total) * 100) : undefined
   const phaseLabel =
-    job.phase === 'fetching'
-      ? formatFetchingStatus(job, Date.now())
-      : formatPhase(job.phase)
+    job.phase === 'finalizing'
+      ? formatPhase(job.phase)
+      : job.paused
+        ? 'Paused'
+        : job.isVod || job.phase === 'fetching'
+          ? formatFetchingStatus(job, Date.now())
+          : formatPhase(job.phase)
 
   return (
     <section className="ke-download-active">
@@ -220,20 +335,43 @@ function ActiveView({ job }: Readonly<{ job: DownloadJobSnapshot }>) {
           <span>{phaseLabel}</span>
           <span>
             {formatBytes(job.writtenBytes)}
-            {total
-              ? ` of ${formatBytes(total)} - ${percentage?.toFixed(1)}%`
-              : ` - ${job.completedSegments}/${job.media?.logicalSegmentCount ?? '?'} segments`}
+            {job.isVod
+              ? ` · ${percentage?.toFixed(1)}%`
+              : total
+                ? ` of ${formatBytes(total)} - ${percentage?.toFixed(1)}%`
+                : ` - ${job.completedSegments}/${job.media?.logicalSegmentCount ?? '?'} segments`}
           </span>
         </div>
         <progress
           aria-label="Download progress"
           className="ke-download-progress__bar"
           max={total ?? undefined}
-          value={total ? job.writtenBytes : undefined}
+          value={total ? value : undefined}
         />
+        {job.recoveryUnavailable ? (
+          <p role="status" className="ke-download-message">
+            Progress is no longer being saved. Keep this tab open to finish.
+          </p>
+        ) : job.vod?.canRecover &&
+          job.vod.keepProgress &&
+          job.phase !== 'finalizing' ? (
+          <p className="ke-download-message">
+            Interrupted? Reopen this VOD within 24 hours to resume. Cancel
+            clears saved progress.
+          </p>
+        ) : null}
       </div>
       <div className="ke-download-actions">
-        <Button tone="danger" onClick={() => downloadManager.cancel(job.id)}>
+        {job.isVod && job.phase !== 'finalizing' ? (
+          <Button onClick={() => downloadManager.togglePause(job.id)}>
+            {job.paused ? 'Resume' : 'Pause'}
+          </Button>
+        ) : null}
+        <Button
+          tone="danger"
+          disabled={job.phase === 'finalizing'}
+          onClick={() => downloadManager.cancel(job.id)}
+        >
           Cancel
         </Button>
       </div>
@@ -278,9 +416,13 @@ function MediaFacts({ job }: Readonly<{ job: DownloadJobSnapshot }>) {
         <dd>{formatDuration(media.duration)}</dd>
       </div>
       <div>
-        <dt>Download size</dt>
+        <dt>{media.estimatedBytes ? 'Estimated size' : 'Download size'}</dt>
         <dd>
-          {media.sourceBytes ? formatBytes(media.sourceBytes) : 'Unknown'}
+          {media.estimatedBytes
+            ? formatBytes(media.estimatedBytes)
+            : media.sourceBytes
+              ? formatBytes(media.sourceBytes)
+              : 'Unknown'}
         </dd>
       </div>
       {job.viewCount !== undefined ? (

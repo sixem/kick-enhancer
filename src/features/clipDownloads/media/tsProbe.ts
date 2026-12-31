@@ -11,6 +11,20 @@ export type TransportStreamProbe = Readonly<{
   videoCodec: 'h264'
 }>
 
+// Validate the full packet framing before sending any bytes to the muxer.
+// A single transport_error_indicator marks a packet the sender could not recover.
+export function hasCompleteTransportPackets(bytes: Uint8Array) {
+  if (
+    bytes.length < TS_PACKET_BYTES * 3 ||
+    bytes.length % TS_PACKET_BYTES !== 0
+  )
+    return false
+  for (let offset = 0; offset < bytes.length; offset += TS_PACKET_BYTES) {
+    if (bytes[offset] !== 0x47 || bytes[offset + 1] & 0x80) return false
+  }
+  return true
+}
+
 export function inspectTransportStream(
   bytes: Uint8Array,
 ): TransportStreamProbe {
@@ -21,11 +35,8 @@ export function inspectTransportStream(
   const packetBytes =
     Math.floor(bytes.byteLength / TS_PACKET_BYTES) * TS_PACKET_BYTES
 
-  for (let offset = 0; offset < packetBytes; offset += TS_PACKET_BYTES) {
-    if (bytes[offset] !== 0x47) {
-      unsupported('The clip media is not a valid MPEG transport stream.')
-    }
-  }
+  if (!hasCompleteTransportPackets(bytes.subarray(0, packetBytes)))
+    unsupported('The video is not a valid MPEG transport stream.')
 
   const pat = findPsiSection(bytes, 0, 0x00)
   const pmtPid = parseProgramMapPid(pat)
@@ -41,7 +52,7 @@ export function inspectTransportStream(
   )
 
   if (!hasH264 || !hasAac || unsupportedTypes.length > 0) {
-    unsupported('The clip uses unsupported transport-stream codecs.')
+    unsupported('The video uses unsupported transport-stream codecs.')
   }
 
   return {
@@ -169,6 +180,36 @@ function unsupported(message: string): never {
 export function findVideoStart(
   bytes: Uint8Array,
 ): 'first' | 'later' | undefined {
+  for (const point of videoKeyframes(bytes))
+    return point.first ? 'first' : 'later'
+  return undefined
+}
+
+// An IVS segment can hold several groups of pictures. Split large ones only
+// before an independent video PES, keeping the PAT/PMT with the first group.
+export function* vodFragments(bytes: Uint8Array) {
+  let found = false
+  let start = 0
+  for (const point of videoKeyframes(bytes)) {
+    if (!found) {
+      if (!point.first) break
+      found = true
+    } else if (
+      point.offset - start >= 512 * 1024 &&
+      bytes.length - point.offset >= 64 * 1024
+    ) {
+      yield bytes.subarray(start, point.offset)
+      start = point.offset
+    }
+  }
+  if (!found)
+    unsupported(
+      'This VOD has a segment without an initial keyframe. Try another quality.',
+    )
+  yield bytes.subarray(start)
+}
+
+function* videoKeyframes(bytes: Uint8Array) {
   if (!bytes.length || bytes.length % TS_PACKET_BYTES !== 0) {
     unsupported('The clip contains an incomplete transport packet.')
   }
@@ -176,7 +217,7 @@ export function findVideoStart(
   let first = true
   for (let start = 0; start < bytes.length; start += TS_PACKET_BYTES) {
     if (bytes[start] !== 0x47)
-      unsupported('The clip contains an invalid transport packet.')
+      unsupported('The video contains an invalid transport packet.')
     if ((bytes[start + 1] & 0xc0) !== 0x40 || !(bytes[start + 3] & 0x10))
       continue
 
@@ -193,7 +234,9 @@ export function findVideoStart(
       continue
 
     if (adaptation && bytes[start + 4] && bytes[start + 5] & 0x40) {
-      return first ? 'first' : 'later'
+      yield { first, offset: start }
+      first = false
+      continue
     }
 
     // Some encoders omit the random access flag. Check for an H.264
@@ -201,7 +244,10 @@ export function findVideoStart(
     for (let i = pes + 9 + bytes[pes + 8]; i + 3 < end; i++) {
       if (bytes[i] || bytes[i + 1] || bytes[i + 2] !== 1) continue
       const type = bytes[i + 3] & 0x1f
-      if (type === 7 || type === 5) return first ? 'first' : 'later'
+      if (type === 7 || type === 5) {
+        yield { first, offset: start }
+        break
+      }
       if (type === 1) break
     }
     first = false

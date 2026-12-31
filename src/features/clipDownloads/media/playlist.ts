@@ -2,6 +2,7 @@ import { ClipDownloadError } from '../errors.ts'
 import { MAX_INPUT_BYTES, MAX_SEGMENTS, type HlsTsPlan } from './mediaTypes.ts'
 
 type PlaylistParserOptions = Readonly<{
+  vod?: boolean
   isAllowedMediaUrl: (url: URL) => boolean
   playlistUrl: string
 }>
@@ -35,34 +36,46 @@ const ALLOWED_TAG_PREFIXES = [
 // more video streams. Only fetch the best self-contained H.264/AAC stream.
 export function selectKickVariant(
   text: string,
-  { isAllowedMediaUrl, playlistUrl }: PlaylistParserOptions,
+  options: PlaylistParserOptions,
 ): string | undefined {
   if (!text.includes('#EXT-X-STREAM-INF:')) return
+  return parseKickVariants(text, options)[0].url
+}
 
+export function parseKickVariants(
+  text: string,
+  { isAllowedMediaUrl, playlistUrl, vod }: PlaylistParserOptions,
+) {
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
   if (lines.shift() !== '#EXTM3U') {
-    unsupported('The clip response is not an HLS playlist.')
+    unsupported('Expected an HLS playlist.')
   }
 
-  let best: { url: string; bandwidth: number } | undefined
+  const variants: {
+    url: string
+    bandwidth: number
+    height?: number
+    fps?: number
+  }[] = []
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     if (
       line.startsWith('#EXT-X-VERSION:') ||
       line === '#EXT-X-INDEPENDENT-SEGMENTS' ||
-      line.startsWith('#EXT-X-MEDIA:')
+      line.startsWith('#EXT-X-MEDIA:') ||
+      (vod && line.startsWith('#EXT-X-SESSION-DATA:'))
     )
       continue
 
     if (!line.startsWith('#EXT-X-STREAM-INF:')) {
-      unsupported('The clip uses an unsupported master playlist layout.')
+      unsupported('Unsupported master playlist layout.')
     }
     const path = lines[++i]
     if (!path || path.startsWith('#')) {
-      unsupported('The clip playlist is missing a stream URL.')
+      unsupported('The playlist is missing a stream URL.')
     }
 
     const attributes = line.slice('#EXT-X-STREAM-INF:'.length)
@@ -77,25 +90,41 @@ export function selectKickVariant(
       /(?:^|,)BANDWIDTH=(\d+)(?:,|$)/.exec(attributes)?.[1],
     )
     if (!Number.isSafeInteger(bandwidth) || bandwidth <= 0) {
-      unsupported('The clip stream has an invalid bandwidth.')
+      unsupported('The stream has an invalid bandwidth.')
     }
 
     const url = toUrl(path, playlistUrl)
     if (!isAllowedMediaUrl(url)) {
       unsupported('The playlist contains an untrusted stream URL.')
     }
-    if (!best || bandwidth > best.bandwidth) best = { url: url.href, bandwidth }
+    const height = Number(
+      /(?:^|,)RESOLUTION=\d+x(\d{1,5})(?:,|$)/.exec(attributes)?.[1],
+    )
+    const fps = Number(
+      /(?:^|,)FRAME-RATE=(\d{1,3}(?:\.\d+)?)(?:,|$)/.exec(attributes)?.[1],
+    )
+    variants.push({
+      url: url.href,
+      bandwidth,
+      height: height || undefined,
+      fps: fps || undefined,
+    })
   }
 
-  if (!best) unsupported('The clip has no supported video and audio stream.')
-  return best.url
+  if (!variants.length)
+    unsupported('No compatible video and audio stream was found.')
+  return variants.sort((a, b) => b.bandwidth - a.bandwidth)
 }
 
 // Fail closed on HLS layouts the transmuxing pipeline has not been tested to
 // interpret safely.
 export function parseKickMediaPlaylist(
   text: string,
-  { isAllowedMediaUrl, playlistUrl: playlistUrlValue }: PlaylistParserOptions,
+  {
+    isAllowedMediaUrl,
+    playlistUrl: playlistUrlValue,
+    vod,
+  }: PlaylistParserOptions,
 ): HlsTsPlan {
   const playlistUrl = toUrl(playlistUrlValue)
   const lines = text.split(/\r?\n/)
@@ -110,7 +139,7 @@ export function parseKickMediaPlaylist(
     | undefined
 
   if (lines.shift()?.trim() !== '#EXTM3U') {
-    unsupported('The clip response is not an HLS playlist.')
+    unsupported('Expected an HLS playlist.')
   }
 
   for (const rawLine of lines) {
@@ -140,6 +169,7 @@ export function parseKickMediaPlaylist(
       if (
         !/^\d+(?:\.\d+)?$/.test(durationText) ||
         !Number.isFinite(duration) ||
+        (vod && duration > 60) ||
         duration <= 0
       ) {
         unsupported('The playlist contains an invalid segment duration.')
@@ -150,6 +180,7 @@ export function parseKickMediaPlaylist(
     }
 
     if (line.startsWith('#EXT-X-BYTERANGE:')) {
+      if (vod) unsupported('Byte-range VODs are unsupported.')
       if (pendingRange) {
         unsupported('The segment contains multiple byte ranges.')
       }
@@ -177,12 +208,23 @@ export function parseKickMediaPlaylist(
     }
 
     if (line.startsWith('#')) {
+      if (
+        vod &&
+        (line.startsWith('#ID3-EQUIV-TDTG:') ||
+          line.startsWith('#EXT-X-TWITCH-ELAPSED-SECS:') ||
+          line.startsWith('#EXT-X-TWITCH-TOTAL-SECS:'))
+      )
+        continue
+      if (vod && line === '#EXT-X-DISCONTINUITY')
+        unsupported(
+          'This replay contains a stream interruption and cannot be saved as one MP4.',
+        )
       if (UNSUPPORTED_TAGS.some((tag) => line.startsWith(tag))) {
-        unsupported('The clip uses an unsupported HLS layout.')
+        unsupported('The video uses an unsupported HLS layout.')
       }
 
       if (!ALLOWED_TAG_PREFIXES.some((tag) => line.startsWith(tag))) {
-        unsupported('The clip uses an unsupported HLS tag.')
+        unsupported('The video uses an unsupported HLS tag.')
       }
 
       continue
@@ -192,8 +234,8 @@ export function parseKickMediaPlaylist(
       unsupported('The playlist segment is missing its duration.')
     }
 
-    if (segments.length >= MAX_SEGMENTS) {
-      unsupported('The clip contains too many media segments.')
+    if (segments.length >= (vod ? 50_000 : MAX_SEGMENTS)) {
+      unsupported('The video contains too many media segments.')
     }
 
     const mediaUrl = toUrl(line, playlistUrl.href)
@@ -213,7 +255,7 @@ export function parseKickMediaPlaylist(
   }
 
   if (!ended) {
-    unsupported('Only completed clip playlists are supported.')
+    unsupported('Only completed video playlists are supported.')
   }
 
   if (
@@ -304,7 +346,7 @@ function toUrl(value: string, base?: string) {
   try {
     return new URL(value, base)
   } catch {
-    unsupported('The clip playlist URL is invalid.')
+    unsupported('The playlist URL is invalid.')
   }
 }
 

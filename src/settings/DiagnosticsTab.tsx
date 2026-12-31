@@ -18,6 +18,7 @@ import {
   getChannelSlugFromPath,
 } from '../features/viewerCounts'
 import { formatLogEntry, formatLogMessage } from '../logging/format'
+import { createDiagnosticUpdates } from './diagnosticUpdates'
 import {
   clearLogHistory,
   getLogHistory,
@@ -157,6 +158,7 @@ const LOG_COLUMNS: readonly ListViewColumn<LogEntry>[] = [
 ]
 
 export function DiagnosticsTab({ active, onShowMessage }: DiagnosticsTabProps) {
+  const rootRef = useRef<HTMLDivElement>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const [channelSlug, setChannelSlug] = useState(
     () => getChannelSlugFromPath(window.location.pathname) ?? '',
@@ -182,13 +184,20 @@ export function DiagnosticsTab({ active, onShowMessage }: DiagnosticsTabProps) {
 
     setLogs(getLogHistory())
     setObservations(getViewerEndpointObservations())
-    const unsubscribeLogs = subscribeLogHistory(setLogs)
-    const unsubscribeObservations =
-      subscribeViewerEndpointObservations(setObservations)
+    const updates = createDiagnosticUpdates(
+      rootRef.current?.closest('[role="tabpanel"]') ?? null,
+      setLogs,
+      setObservations,
+    )
+    const unsubscribeLogs = subscribeLogHistory(updates.logs)
+    const unsubscribeObservations = subscribeViewerEndpointObservations(
+      updates.observations,
+    )
 
     return () => {
       unsubscribeLogs()
       unsubscribeObservations()
+      updates.dispose()
       abortControllerRef.current?.abort()
     }
   }, [active])
@@ -285,7 +294,7 @@ export function DiagnosticsTab({ active, onShowMessage }: DiagnosticsTabProps) {
   }
 
   return (
-    <div className="ke-diagnostics">
+    <div className="ke-diagnostics" ref={rootRef}>
       <section
         aria-labelledby="ke-diagnostics-checks-title"
         className="ke-diagnostics__section"

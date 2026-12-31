@@ -28,7 +28,7 @@ import {
 
 const DOWNLOAD_COLUMNS: readonly ListViewColumn<DownloadJobSnapshot>[] = [
   {
-    header: 'Clip',
+    header: 'Video',
     id: 'clip',
     renderCell: (job) => (
       <div className="ke-download-queue__clip">
@@ -77,7 +77,11 @@ const DOWNLOAD_COLUMNS: readonly ListViewColumn<DownloadJobSnapshot>[] = [
     header: 'Size',
     id: 'size',
     renderCell: (job) =>
-      job.media?.sourceBytes ? formatBytes(job.media.sourceBytes) : 'Unknown',
+      job.media?.sourceBytes
+        ? formatBytes(job.media.sourceBytes)
+        : job.media?.estimatedBytes
+          ? `≈${formatBytes(job.media.estimatedBytes)}`
+          : 'Unknown',
     width: '6.5rem',
   },
 ]
@@ -152,7 +156,7 @@ export function DownloadCenter() {
     <Modal
       className="ke-workspace-modal ke-download-center"
       closeLabel="Close Download Manager"
-      description="Clips save as MP4 files using your browser’s download settings."
+      description="Keep this tab open until your MP4 has finished processing."
       footer={
         <>
           <Button disabled={!hasInactive} onClick={clearInactiveDownloads}>
@@ -182,14 +186,14 @@ export function DownloadCenter() {
               <DownloadJobDetail job={focusedJob} onRemove={removeDownload} />
             ) : (
               <div className="ke-download-center__placeholder">
-                No clip selected.
+                No video selected.
               </div>
             ),
             contentClassName: 'ke-download-center__selected-panel',
             disabled: !focusedJob,
             id: 'selected',
             label: 'Selected',
-            panelAriaLabel: 'Selected clip download details',
+            panelAriaLabel: 'Selected download details',
           },
           {
             content: (
@@ -212,7 +216,7 @@ export function DownloadCenter() {
                 ) : null}
               </span>
             ),
-            panelAriaLabel: 'Clip download queue and history',
+            panelAriaLabel: 'Download queue and history',
           },
         ]}
         value={activeTab}
@@ -232,7 +236,7 @@ function DownloadQueue({
 }>) {
   return (
     <ListView
-      ariaLabel="Clip downloads"
+      ariaLabel="Video downloads"
       ariaLive="polite"
       className="ke-download-queue"
       columns={DOWNLOAD_COLUMNS}

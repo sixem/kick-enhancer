@@ -3,18 +3,31 @@ import {
   createMp4Filename,
   sanitizeBasename,
 } from './filename.ts'
+import {
+  discardRecovery,
+  inspectRecovery,
+  rangeSignature,
+  withVodRecovery,
+  type RecoveryInfo,
+  type SegmentCache,
+} from './vodRecovery.ts'
+import type { DiskDestination } from './diskOutput.ts'
+import { selectVodRange } from '../media/vod.ts'
 import type { DownloadProgress } from '../media/mediaPipeline'
 import {
   summarizeMediaPlan,
   type ClipInspection,
   type MediaPlan,
   type MediaSummary,
+  type VodQuality,
+  type VodSource,
 } from '../media/mediaTypes.ts'
 import type { OutputSink } from './outputSinks.ts'
-import { toDisplayError } from '../errors.ts'
+import { ClipDownloadError, toDisplayError } from '../errors.ts'
 
 export type DownloadJobStatus =
   | 'active'
+  | 'choosing'
   | 'cancelled'
   | 'completed'
   | 'failed'
@@ -22,7 +35,26 @@ export type DownloadJobStatus =
   | 'queued'
   | 'ready'
 
+type VodSettings = Readonly<{
+  choices: readonly VodQuality[]
+  quality: string
+  duration: number
+  from: string
+  to: string
+  recovery?: RecoveryInfo
+  keepProgress: boolean
+  canRecover: boolean
+  changed?: boolean
+  range?: ReturnType<typeof selectVodRange>
+}>
+
 type DownloadJobData = {
+  isVod: boolean
+  vod?: VodSettings
+  paused?: boolean
+  restoredSegments?: number
+  recoveryUnavailable?: boolean
+  savedToDisk?: boolean
   acknowledged: boolean
   basename: string
   category?: string
@@ -42,7 +74,7 @@ type DownloadJobData = {
   likeCount?: number
   media?: MediaSummary
   pageUrl: string
-  phase?: DownloadProgress['phase'] | 'inspecting'
+  phase?: DownloadProgress['phase'] | 'inspecting' | 'finalizing'
   processedBytes: number
   publishedAt?: number
   startedAt?: number
@@ -79,18 +111,37 @@ type JobRuntime = {
   generation: number
   downloadRequested?: boolean
   plan?: MediaPlan
+  destination?: DiskDestination
+  pausedAt?: number
+  resume?: () => void
   progressTimer?: ReturnType<typeof setTimeout>
   sink?: OutputSink
 }
 
 export type DownloadManagerDependencies = Readonly<{
+  chooseDestination: (
+    filename: string,
+    estimatedBytes: number,
+  ) => Promise<DiskDestination>
+  inspectVod: (
+    id: string,
+    signal: AbortSignal,
+    options: {
+      pageUrl: string
+      quality?: string
+      preferredQuality?: string
+      source?: VodSource
+    },
+  ) => Promise<ClipInspection>
   createBlobSink: (filename: string) => OutputSink
   downloadMediaPlan: (
     plan: MediaPlan,
     sink: OutputSink,
     signal: AbortSignal,
     options: Readonly<{
+      cache?: SegmentCache
       onProgress: (progress: DownloadProgress) => void
+      waitIfPaused: () => Promise<void>
     }>,
   ) => Promise<void>
   inspectClip: (
@@ -112,7 +163,11 @@ const REMOVABLE_STATUSES = new Set<DownloadJobStatus>([
   ...TERMINAL_STATUSES,
   'ready',
 ])
-const ACTIVE_STATUSES = new Set<DownloadJobStatus>(['active', 'inspecting'])
+const ACTIVE_STATUSES = new Set<DownloadJobStatus>([
+  'active',
+  'inspecting',
+  'choosing',
+])
 const MAX_INSPECTIONS = 2
 const PROGRESS_INTERVAL_MS = 100
 const EMPTY_ACTIVITY_SUMMARY: DownloadActivitySummary = {
@@ -137,7 +192,7 @@ export function createDownloadManager(
   let snapshot: DownloadSnapshot = {
     jobs: [],
   }
-  // Process one clip at a time to bound concurrent media buffers.
+  // Process one video at a time to bound concurrent media buffers.
   let reservedMediaJobId: string | undefined
 
   function publish() {
@@ -211,8 +266,19 @@ export function createDownloadManager(
   }
 
   function inspectClip(clipId: string, pageUrl = window.location.href) {
+    return inspect(clipId, pageUrl, false)
+  }
+
+  function inspectVod(id: string, pageUrl: string) {
+    return inspect(id, pageUrl, true)
+  }
+
+  function inspect(clipId: string, pageUrl: string, isVod: boolean) {
     const existing = [...jobs.values()].find(
-      (job) => job.clipId === clipId && !TERMINAL_STATUSES.has(job.status),
+      (job) =>
+        job.isVod === isVod &&
+        job.clipId === clipId &&
+        !TERMINAL_STATUSES.has(job.status),
     )
 
     if (existing) {
@@ -221,6 +287,7 @@ export function createDownloadManager(
 
     const id = createJobId()
     const job: MutableJob = {
+      isVod,
       acknowledged: false,
       basename: clipId,
       clipId,
@@ -270,19 +337,45 @@ export function createDownloadManager(
     runtime.abortController = abortController
 
     try {
-      const inspection = await dependencies.inspectClip(
-        job.clipId,
-        abortController.signal,
-        {
-          pageUrl: job.pageUrl,
-        },
-      )
+      const recovery =
+        job.isVod && !runtime.plan
+          ? await inspectRecovery(job.pageUrl)
+          : job.vod?.recovery
+      const saved = recovery?.saved
+      if (!isCurrent(job.id, generation)) return
+      const inspection = job.isVod
+        ? await dependencies.inspectVod(job.clipId, abortController.signal, {
+            pageUrl: job.pageUrl,
+            quality: saved ? undefined : job.vod?.quality,
+            preferredQuality: saved?.quality,
+            source:
+              runtime.plan?.kind === 'hls-ts'
+                ? runtime.plan.vod?.source
+                : undefined,
+          })
+        : await dependencies.inspectClip(job.clipId, abortController.signal, {
+            pageUrl: job.pageUrl,
+          })
 
       if (!isCurrent(job.id, generation)) {
         return
       }
 
-      applyInspection(job, runtime, inspection)
+      const { plan } = inspection
+      let changed = false
+      if (saved && plan.kind === 'hls-ts' && plan.vod) {
+        const range = selectVodRange(plan, saved.from, saved.to)
+        changed =
+          !range ||
+          plan.vod.source.choices[plan.vod.selected].label !== saved.quality ||
+          range.last - range.first !== saved.total ||
+          (await rangeSignature({
+            ...plan,
+            segments: plan.segments.slice(range.first, range.last),
+          })) !== saved.signature
+        if (!isCurrent(job.id, generation)) return
+      }
+      applyInspection(job, runtime, inspection, recovery, changed)
       if (runtime.downloadRequested) {
         requestDownload(job.id)
       } else {
@@ -295,6 +388,21 @@ export function createDownloadManager(
 
       const displayError = toDisplayError(error)
       job.phase = undefined
+      // If changing quality failed, let the user keep the last working
+      // playlist and range instead of stranding the job on the bad variant.
+      if (job.vod && runtime.plan?.kind === 'hls-ts' && runtime.plan.vod) {
+        const { source, selected } = runtime.plan.vod
+        job.vod = { ...job.vod, quality: source.choices[selected].label }
+        updateRange(job, runtime.plan)
+        job.status = 'ready'
+        job.error = {
+          code: displayError.code,
+          message:
+            'Could not load that quality. The previous selection is still available.',
+        }
+        publish()
+        return
+      }
       job.status = displayError.code === 'cancelled' ? 'cancelled' : 'failed'
       job.error = displayError.code === 'cancelled' ? undefined : displayError
       job.completedAt = dependencies.now()
@@ -311,6 +419,8 @@ export function createDownloadManager(
     job: MutableJob,
     runtime: JobRuntime,
     inspection: ClipInspection,
+    recovery?: RecoveryInfo,
+    changed = false,
   ) {
     const { metadata, plan } = inspection
     const basename = job.media
@@ -332,6 +442,22 @@ export function createDownloadManager(
     job.media = {
       ...media,
       duration: media.duration ?? metadata.duration,
+    }
+    if (job.isVod) {
+      if (plan.kind !== 'hls-ts' || !plan.vod)
+        throw new Error('Invalid replay plan')
+      job.vod = {
+        choices: plan.vod.source.choices,
+        quality: plan.vod.source.choices[plan.vod.selected].label,
+        duration: plan.duration,
+        from: recovery?.saved?.from ?? job.vod?.from ?? '',
+        to: recovery?.saved?.to ?? job.vod?.to ?? '',
+        recovery,
+        changed,
+        keepProgress: !!recovery?.saved || (job.vod?.keepProgress ?? true),
+        canRecover: false,
+      }
+      updateRange(job, plan)
     }
     job.pageUrl = metadata.pageUrl
     job.phase = undefined
@@ -355,7 +481,118 @@ export function createDownloadManager(
     publish()
   }
 
-  function requestDownload(jobId: string) {
+  function updateRange(job: MutableJob, plan: MediaPlan) {
+    if (!job.vod || plan.kind !== 'hls-ts' || !plan.vod) return
+    const { from, to } = job.vod
+    const range = selectVodRange(plan, from, to)
+    const duration = range?.duration ?? plan.duration
+    const count = range ? range.last - range.first : plan.segments.length
+    const estimatedBytes = Math.ceil(
+      (duration * plan.vod.source.choices[plan.vod.selected].bandwidth) / 8,
+    )
+    // Chrome can report fixed headroom regardless of actual space. A direct
+    // export can keep going if the cache fills. A temporary MP4 shares its quota.
+    const recovery = job.vod.recovery
+    const canRecover =
+      !!recovery &&
+      (!!recovery.saved ||
+        (recovery.direct
+          ? recovery.availableBytes > 0
+          : recovery.availableBytes >= 2 * estimatedBytes))
+    job.vod = { ...job.vod, range, canRecover }
+    job.media = {
+      kind: 'hls-ts',
+      duration,
+      logicalSegmentCount: count,
+      uniqueSourceObjectCount: count,
+      estimatedBytes,
+    }
+  }
+
+  function updateVod(
+    jobId: string,
+    change: Partial<
+      Pick<VodSettings, 'from' | 'to' | 'quality' | 'keepProgress'>
+    >,
+  ) {
+    const job = jobs.get(jobId)
+    const runtime = runtimes.get(jobId)
+    if (job?.status !== 'ready' || !job.vod || !runtime?.plan) return
+    if (job.vod.recovery?.saved) return
+    const quality = change.quality
+    if (
+      quality !== undefined &&
+      !job.vod.choices.some((choice) => choice.label === quality)
+    )
+      return
+    job.error = undefined
+    const previous = job.vod.quality
+    job.vod = { ...job.vod, ...change }
+    if (quality !== undefined && quality !== previous) {
+      job.status = 'inspecting'
+      job.phase = 'inspecting'
+      inspectionQueue.push(jobId)
+      publish()
+      drainInspectionQueue()
+      return
+    }
+    updateRange(job, runtime.plan)
+    publish()
+  }
+
+  async function discardProgress(jobId: string) {
+    const job = jobs.get(jobId)
+    const runtime = runtimes.get(jobId)
+    const saved = job?.vod?.recovery?.saved
+    if (job?.status !== 'ready' || !saved || !runtime) return
+    const generation = ++runtime.generation
+    job.status = 'inspecting'
+    publish()
+    const removed = await discardRecovery(job.pageUrl, saved)
+    if (!isCurrent(jobId, generation)) return
+    if (!removed) {
+      job.status = 'ready'
+      job.error = {
+        code: 'file-write',
+        message:
+          'Could not discard progress. Close other downloads of this VOD and try again.',
+      }
+      publish()
+      return
+    }
+    runtime.plan = undefined
+    job.vod = undefined
+    job.phase = 'inspecting'
+    inspectionQueue.push(jobId)
+    publish()
+    drainInspectionQueue()
+  }
+
+  function togglePause(jobId: string) {
+    const job = jobs.get(jobId)
+    const runtime = runtimes.get(jobId)
+    if (
+      !job?.isVod ||
+      job.status !== 'active' ||
+      job.phase === 'finalizing' ||
+      !runtime
+    )
+      return
+    if (job.paused) {
+      if (job.startedAt !== undefined && runtime.pausedAt !== undefined) {
+        job.startedAt += dependencies.now() - runtime.pausedAt
+      }
+      runtime.pausedAt = undefined
+      runtime.resume?.()
+      runtime.resume = undefined
+    } else {
+      runtime.pausedAt = dependencies.now()
+    }
+    job.paused = !job.paused
+    publish()
+  }
+
+  function requestDownload(jobId: string, saveAs = false) {
     const job = jobs.get(jobId)
     const runtime = runtimes.get(jobId)
 
@@ -366,8 +603,60 @@ export function createDownloadManager(
     job.basename = sanitizeBasename(job.basename, job.clipId)
     job.filename = createMp4Filename(job.basename, job.clipId)
     job.error = undefined
+    if (job.isVod || saveAs) {
+      if (job.isVod && (!job.vod?.range || job.vod.changed)) return
+      void prepareDiskDownload(job, runtime)
+      return
+    }
     runtime.downloadRequested = true
+    enqueueMedia(job)
+  }
 
+  async function prepareDiskDownload(job: MutableJob, runtime: JobRuntime) {
+    const generation = ++runtime.generation
+    job.status = 'choosing'
+    publish()
+    try {
+      const destination = await dependencies.chooseDestination(
+        job.filename,
+        job.media?.estimatedBytes ?? 0,
+      )
+      if (!isCurrent(job.id, generation)) return
+      // Reserve before the first async comparison. Two pickers resolving
+      // together must not queue two writes to the same file.
+      const handle = destination.handle
+      const reserved = handle
+        ? [...runtimes.values()].map((other) => other.destination?.handle)
+        : []
+      runtime.destination = destination
+      if (handle) {
+        for (const other of reserved) {
+          if (!other) continue
+          if (handle === other || (await handle.isSameEntry(other))) {
+            throw new ClipDownloadError(
+              'file-write',
+              'Another download is using this file. Choose a different file.',
+            )
+          }
+          if (!isCurrent(job.id, generation)) return
+        }
+      }
+      runtime.downloadRequested = false
+      job.filename = destination.filename
+      job.savedToDisk = !destination.temporary
+      enqueueMedia(job)
+    } catch (error) {
+      if (!isCurrent(job.id, generation)) return
+      runtime.destination = undefined
+      const displayError = toDisplayError(error)
+      job.status = 'ready'
+      job.error = displayError.code === 'cancelled' ? undefined : displayError
+      publish()
+    }
+  }
+
+  function enqueueMedia(job: MutableJob) {
+    const jobId = job.id
     if (reservedMediaJobId) {
       job.status = 'queued'
       mediaQueue.push(jobId)
@@ -398,27 +687,89 @@ export function createDownloadManager(
     job.error = undefined
     job.fetchedBytes = 0
     job.phase = 'fetching'
+    job.restoredSegments = 0
+    job.recoveryUnavailable = false
     job.processedBytes = 0
+    job.paused = false
     job.startedAt = dependencies.now()
     job.status = 'active'
     job.writtenBytes = 0
     try {
-      const sink = dependencies.createBlobSink(job.filename)
-      runtime.sink = sink
+      let plan = runtime.plan
+      if (job.isVod) {
+        const range = job.vod?.range
+        if (
+          !runtime.destination ||
+          !range ||
+          plan.kind !== 'hls-ts' ||
+          !plan.vod
+        )
+          throw new Error('Missing replay destination or range')
+        plan = {
+          ...plan,
+          segments: plan.segments.slice(range.first, range.last),
+          duration: range.duration,
+        }
+      }
+      const destination = runtime.destination
       publish()
       if (!isCurrent(jobId, generation)) return
-      await dependencies.downloadMediaPlan(
-        runtime.plan,
-        sink,
-        abortController.signal,
-        {
-          onProgress: (progress) => {
-            publishProgress(jobId, generation, progress)
+      const run = async (cache?: SegmentCache) => {
+        if (!isCurrent(jobId, generation)) return
+        const sink = destination
+          ? await destination.open()
+          : dependencies.createBlobSink(job.filename)
+        if (!isCurrent(jobId, generation)) {
+          await sink.abort()
+          return
+        }
+        runtime.sink = sink
+        const waitIfPaused = async () => {
+          while (job.paused && isCurrent(jobId, generation)) {
+            await new Promise<void>((resolve) => {
+              runtime.resume = resolve
+            })
+          }
+        }
+        await dependencies.downloadMediaPlan(
+          plan,
+          sink,
+          abortController.signal,
+          {
+            cache,
+            waitIfPaused,
+            onProgress: (progress) => {
+              publishProgress(jobId, generation, progress)
+            },
           },
-        },
-      )
-      if (!isCurrent(jobId, generation)) return
-      await sink.close()
+        )
+        // A pause can arrive during the final segment or checkpoint.
+        if (job.paused) await waitIfPaused()
+        if (!isCurrent(jobId, generation)) return
+        job.phase = 'finalizing'
+        publish()
+        await sink.close()
+      }
+
+      if (
+        job.vod?.keepProgress &&
+        job.vod.canRecover &&
+        plan.kind === 'hls-ts'
+      ) {
+        await withVodRecovery(
+          job.pageUrl,
+          plan,
+          job.vod,
+          job.vod.recovery?.saved,
+          abortController.signal,
+          () => {
+            if (!isCurrent(jobId, generation)) return
+            job.recoveryUnavailable = true
+            publish()
+          },
+          run,
+        )
+      } else await run()
 
       if (!isCurrent(jobId, generation)) {
         return
@@ -445,6 +796,7 @@ export function createDownloadManager(
       job.phase = undefined
       job.status = displayError.code === 'cancelled' ? 'cancelled' : 'failed'
       job.acknowledged = false
+      job.paused = false
       cleanupAttempt(runtime)
       releaseMediaSlot(jobId)
     }
@@ -462,6 +814,13 @@ export function createDownloadManager(
       return
     }
 
+    if (
+      progress.restoredSegments &&
+      progress.restoredSegments !== job.restoredSegments &&
+      !job.fetchedBytes
+    )
+      job.startedAt = dependencies.now()
+    job.restoredSegments = progress.restoredSegments
     job.completedSegments = progress.completedSegments
     job.fetchedBytes = progress.fetchedBytes
     job.phase = progress.phase
@@ -486,7 +845,12 @@ export function createDownloadManager(
     const job = jobs.get(jobId)
     const runtime = runtimes.get(jobId)
 
-    if (!job || !runtime || TERMINAL_STATUSES.has(job.status)) {
+    if (
+      !job ||
+      !runtime ||
+      TERMINAL_STATUSES.has(job.status) ||
+      job.phase === 'finalizing'
+    ) {
       return
     }
 
@@ -502,6 +866,7 @@ export function createDownloadManager(
     job.error = undefined
     job.phase = undefined
     job.status = 'cancelled'
+    job.paused = false
     job.acknowledged = false
     cleanupAttempt(runtime)
 
@@ -527,6 +892,8 @@ export function createDownloadManager(
     job.error = undefined
     job.fetchedBytes = 0
     job.processedBytes = 0
+    job.savedToDisk = undefined
+    job.paused = false
     job.startedAt = undefined
     job.writtenBytes = 0
 
@@ -639,6 +1006,10 @@ export function createDownloadManager(
   }
 
   function cleanupAttempt(runtime: JobRuntime) {
+    runtime.resume?.()
+    runtime.resume = undefined
+    runtime.pausedAt = undefined
+    runtime.destination = undefined
     runtime.plan = undefined
     runtime.abortController = undefined
     runtime.sink = undefined
@@ -669,9 +1040,13 @@ export function createDownloadManager(
     acknowledgeAttention,
     cancel,
     clearInactive,
+    discardProgress,
     getActivitySummary,
     getSnapshot,
     inspectClip,
+    inspectVod,
+    togglePause,
+    updateVod,
     remove,
     requestDownload,
     retry,

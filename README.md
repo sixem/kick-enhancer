@@ -16,11 +16,19 @@
 - Customizable chat settings (size, spacing, weight, fonts etc.).
 - Chat statistics (messages per minute, active chatters, socket latency etc.)
 - Optionally keep recently deleted chat messages visible.
-- A download manager for downloading clips directly _without_ watermark.
+- Download clips _without_ a watermark and save full or partial public VODs as MP4 files.
 
 ## Download a clip
 
 Use the download icon on a clip card or the KICK Enhancer button beside Kick’s download button in the clip popup. With chat collapsed, look beside **Chat**. On a standalone clip page, the button is beside **Follow**. Edit the file name if needed, then choose **Download MP4**. Your browser handles the save location. You can hide the manager while a clip is processing. Keep the tab open until the browser starts the download.
+
+## Download a VOD
+
+Open a finished public replay and click the K+ download button beside **Follow**. Choose the quality and leave both times blank for the full VOD, or enter a start and end time. The preview shows the nearest complete segments covering your selection. You can pause a download or hide the manager. Your browser can warn you before you leave with downloads in progress.
+
+Chrome writes directly to the file you choose. Browsers without a save picker use temporary site storage before exporting the MP4, so the available quota limits the download size.
+
+**Resume after reload** keeps completed segments in temporary site storage as space allows. The cache can take about as much disk space as the MP4. Reopen the same VOD within 24 hours, click K+ and choose **Resume MP4**. Pick a save location again if prompted. Cancel or **Discard progress** clears the saved segments.
 
 ## Installation
 

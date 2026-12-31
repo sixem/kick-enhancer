@@ -135,6 +135,36 @@ export async function checkExtension(target, pageCode, contentCode) {
     assert.equal(saved.ui.showHiddenViewerCounts, false)
     assert.equal(saved.ui.classicKick, true)
     assert.equal(document.querySelectorAll('script').length, 0)
+
+    // KICK can reuse a channel toolbar across clip and replay routes.
+    host.history.pushState(
+      null,
+      '',
+      '/example/videos/01234567-89ab-cdef-0123-456789abcdef',
+    )
+    const follow = document.createElement('button')
+    follow.dataset.testid = 'follow-button'
+    Object.defineProperty(follow, 'offsetHeight', { value: 48 })
+    document.body.append(follow)
+    const replay = await until(
+      () => find('[data-ke-direct-vod-download]'),
+      'VOD action',
+    )
+    assert.equal(replay.parentElement.previousElementSibling, follow)
+    assert.equal(
+      replay.parentElement.style.getPropertyValue('--ke-action-size'),
+      '48px',
+    )
+    host.history.pushState(null, '', '/example/clips/clip_fixture')
+    follow.append(document.createElement('span'))
+    await until(
+      () =>
+        find(
+          '[data-ke-direct-clip-download-host] [data-ke-direct-clip-download]',
+        ),
+      'standalone clip action',
+    )
+    assert.equal(replay.isConnected, false)
     console.log(`  ✓ ${target} bundle passed the DOM and storage checks`)
   } finally {
     await browser.close()

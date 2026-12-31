@@ -29,6 +29,10 @@
   --ke-scroll-indicator-right: var(--ke-list-view-scrollbar-gutter);
 }
 
+.ke-list-view__viewport {
+  background-color: tokens.$surface-raised;
+}
+
 .ke-list-view__header-group {
   min-width: min-content;
   border-bottom: 1px solid tokens.$border;

@@ -8,9 +8,6 @@ export type DownloadWorkerRequest =
       requestId: number
       type: 'flush'
     }>
-  | Readonly<{
-      type: 'cancel'
-    }>
 
 export type DownloadWorkerResponse =
   | Readonly<{
@@ -24,7 +21,6 @@ export type DownloadWorkerResponse =
       type: 'fragment'
     }>
   | Readonly<{
-      message: string
-      requestId?: number
+      requestId: number
       type: 'error'
     }>

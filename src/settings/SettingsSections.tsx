@@ -64,8 +64,8 @@ export function StreamAndClipSettingsSection({
       />
       <Toggle
         checked={settings.showClipDownloadButtons}
-        description="Show KICK Enhancer download actions on clip cards and clip pages."
-        label="Show clip download buttons"
+        description="Show download actions on clip cards, clip pages and VOD pages."
+        label="Show clip and VOD download buttons"
         onCheckedChange={(visible) => {
           void setShowClipDownloadButtons(visible)
         }}

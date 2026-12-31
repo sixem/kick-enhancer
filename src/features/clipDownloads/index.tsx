@@ -20,11 +20,15 @@ import { DirectClipDownloadAction } from './integration/DirectClipDownloadAction
 import { createClipCardReconciler } from './integration/clipCardReconciler'
 import styles from './integration/clipDownloads.scss?inline'
 import { createPopupAction, POPUP_SELECTOR } from './integration/clipPopup'
+import { downloadManager } from './manager/downloadManager'
+import { watchDownloadExit } from './manager/leaveWarning'
+import { getVodFromHref } from './vodPage'
 import { DownloadCenter } from './ui/DownloadCenter'
 import centerStyles from './ui/downloadCenter.scss?inline'
 import {
   openDownloadCenter as showDownloadCenter,
   openDownloadCenterForClip,
+  openDownloadCenterForVod,
 } from './ui/downloadCenterController'
 
 export { useDownloadActivity } from './ui/useDownloads'
@@ -33,7 +37,8 @@ const STYLE_ID = 'kick-enhancer-clip-download-styles'
 const CENTER_HOST_ID = 'kick-enhancer-download-center'
 const ACTION_SELECTOR = '[data-ke-clip-download]'
 const HOST_SELECTOR = '[data-ke-clip-download-host]'
-const DIRECT_ACTION_ANCHOR_SELECTOR = '[data-testid="follow-button"]'
+const FOLLOW_SELECTOR = '[data-testid="follow-button"]'
+const DIRECT_ACTION_ANCHOR_SELECTOR = `${FOLLOW_SELECTOR}, main [data-testid="livestream-title"]`
 const DIRECT_HOST_SELECTOR = '[data-ke-direct-clip-download-host]'
 const CHATROOM_MESSAGES_SELECTOR = '#chatroom-messages'
 
@@ -90,9 +95,13 @@ export function startClipDownloadActions(
 ): Dispose {
   stopActiveIntegration?.()
 
+  const stopExitWarning = watchDownloadExit(downloadManager)
   let stopActionObserver: Dispose | undefined
   let actionsVisible = getSettings().ui.showClipDownloadButtons
   let directActionHost: HTMLSpanElement | undefined
+  let directAnchor: HTMLElement | undefined
+  let directSize: ResizeObserver | undefined
+  const breakpoint = window.matchMedia('(min-width: 64rem)')
   let lastUrl = window.location.href
   let stopped = false
 
@@ -193,23 +202,34 @@ export function startClipDownloadActions(
       return
     }
 
+    directSize?.disconnect()
+    directSize = undefined
+    directAnchor = undefined
     render(null, directActionHost)
     directActionHost.remove()
     directActionHost = undefined
   }
 
   function reconcileDirectClipAction() {
-    if (directActionHost && !directActionHost.isConnected) {
-      render(null, directActionHost)
-      directActionHost = undefined
-    }
-
-    const clipId = actionsVisible
-      ? getClipIdFromHref(window.location.href, window.location.origin)
-      : undefined
-    const anchor = clipId
-      ? document.querySelector<HTMLElement>(DIRECT_ACTION_ANCHOR_SELECTOR)
-      : undefined
+    const vod = getVodFromHref(window.location.href)
+    const clipId =
+      vod?.id ?? getClipIdFromHref(window.location.href, window.location.origin)
+    const anchors =
+      actionsVisible && clipId
+        ? Array.from(
+            document.querySelectorAll<HTMLElement>(
+              DIRECT_ACTION_ANCHOR_SELECTOR,
+            ),
+          )
+        : []
+    // Some compact layouts hide both sets of channel actions.
+    const follow = anchors.find(
+      (button) => button.matches(FOLLOW_SELECTOR) && button.offsetHeight > 0,
+    )
+    const anchor =
+      follow ??
+      anchors.find((element) => element.offsetHeight > 0) ??
+      anchors[0]
     const container = anchor?.parentElement
 
     if (!clipId || !anchor || !container) {
@@ -217,7 +237,13 @@ export function startClipDownloadActions(
       return
     }
 
-    if (directActionHost?.parentElement === container) return
+    if (
+      directAnchor === anchor &&
+      directActionHost?.parentElement === container &&
+      directActionHost.dataset.keDirectClipDownloadHost ===
+        (vod ? 'vod' : 'clip')
+    )
+      return
 
     removeDirectClipAction()
 
@@ -227,14 +253,45 @@ export function startClipDownloadActions(
 
     const host = document.createElement('span')
     host.className = 'ke-direct-clip-download-host'
-    host.setAttribute('data-ke-direct-clip-download-host', '')
+    host.dataset.keDirectClipDownloadHost = vod ? 'vod' : 'clip'
     anchor.after(host)
+    directAnchor = anchor
+    // KICK changes the size of Follow between layouts and breakpoints.
+    const syncSize = () => {
+      const size = anchor.matches(FOLLOW_SELECTOR) ? anchor.offsetHeight : 32
+      if (size >= 24 && size <= 72)
+        host.style.setProperty('--ke-action-size', `${size}px`)
+    }
+    syncSize()
+    if (typeof ResizeObserver !== 'undefined') {
+      directSize = new ResizeObserver(() => {
+        if (host !== directActionHost || !host.isConnected) return
+        if (
+          !anchor.offsetHeight ||
+          (!follow &&
+            anchors.some(
+              (button) =>
+                button.matches(FOLLOW_SELECTOR) && button.offsetHeight,
+            ))
+        ) {
+          reconcileDirectClipAction()
+        } else syncSize()
+      })
+      for (const element of anchors) directSize.observe(element)
+    }
     render(
       <DirectClipDownloadAction
+        isVod={Boolean(vod)}
         clipId={clipId}
         onSelectClip={() => {
           // The router can reuse the toolbar across standalone clips.
           if (!host.isConnected || host !== directActionHost) return
+          const replay = getVodFromHref(window.location.href)
+          if (replay) {
+            mountDownloadCenter()
+            openDownloadCenterForVod(replay.id, replay.pageUrl)
+            return
+          }
           const current = getClipIdFromHref(
             window.location.href,
             window.location.origin,
@@ -361,6 +418,7 @@ export function startClipDownloadActions(
 
     lastUrl = window.location.href
     reconcileExistingActions()
+    breakpoint.addEventListener('change', reconcileDirectClipAction)
     stopActionObserver = observeOutsideSubtrees(
       document.documentElement,
       ['channel-chatroom'],
@@ -370,6 +428,7 @@ export function startClipDownloadActions(
   }
 
   function disconnectActionObserver() {
+    breakpoint.removeEventListener('change', reconcileDirectClipAction)
     stopActionObserver?.()
     stopActionObserver = undefined
     reconciler.teardown()
@@ -412,6 +471,7 @@ export function startClipDownloadActions(
     }
 
     stopped = true
+    stopExitWarning()
     stopWaitingForDocument()
     disconnectActionObserver()
     stopWatchingSettings?.()

@@ -75,6 +75,11 @@
 
 .ke-tabs__scroll {
   height: 100%;
+
+  // Match the modal surface so the viewport can scroll on its own layer.
+  > .ke-scroll-area__viewport {
+    background-color: tokens.$surface;
+  }
 }
 
 .ke-tabs__panel-content {
