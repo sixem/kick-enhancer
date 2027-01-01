@@ -96,6 +96,14 @@ export function startClipDownloadActions(
 ): Dispose {
   stopActiveIntegration?.()
 
+  const stopLimit = observeSetting(
+    (s) => s.ui.clipLimit,
+    (limit) => downloadManager.configure(limit, getSettings().ui.retryClips),
+  )
+  const stopRetries = observeSetting(
+    (s) => s.ui.retryClips,
+    (enabled) => downloadManager.configure(getSettings().ui.clipLimit, enabled),
+  )
   const stopExitWarning = watchDownloadExit(downloadManager)
   let stopActionObserver: Dispose | undefined
   let actionsVisible = getSettings().ui.showClipDownloadButtons
@@ -477,6 +485,8 @@ export function startClipDownloadActions(
     }
 
     stopped = true
+    stopLimit()
+    stopRetries()
     stopExitWarning()
     stopWaitingForDocument()
     disconnectActionObserver()

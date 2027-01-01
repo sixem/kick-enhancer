@@ -2,6 +2,7 @@ import { onDocumentElementReady } from './dom/onDocumentElementReady'
 import { trackPageActivity } from './dom/pageActivity'
 import { startBackgroundGradientVisibility } from './features/backgroundGradient'
 import { startClassicKick } from './features/classicKick'
+import { startChatFilters } from './features/chatFilters'
 import { startChatAppearance } from './features/chatAppearance'
 import { startChatLeaderboardVisibility } from './features/chatLeaderboard'
 import {
@@ -16,6 +17,8 @@ import {
   startGamblingStreamsVisibility,
 } from './features/gamblingStreams'
 import { startHomepageCarouselVisibility } from './features/homepageCarousel'
+import { startLiveAlerts } from './features/liveAlerts'
+import { startVodHistory } from './features/vodHistory'
 import { startPlayerMemory } from './features/playerMemory'
 import { startRecommendedChannelsVisibility } from './features/recommendedChannels'
 import { startSidebarStateMemory } from './features/sidebarState'
@@ -59,6 +62,7 @@ async function start() {
     startClassicKick(),
     startBackgroundGradientVisibility(),
     startChatAppearance(),
+    startChatFilters(),
     startChatLeaderboardVisibility(),
     startChatStatistics(),
     startDeletedMessages(),
@@ -69,6 +73,8 @@ async function start() {
     startHomepageCarouselVisibility(),
     startRecommendedChannelsVisibility(),
     startSidebarStateMemory(),
+    startLiveAlerts(),
+    startVodHistory(),
     startPlayerMemory(
       () => getSettings().player,
       (changes) =>

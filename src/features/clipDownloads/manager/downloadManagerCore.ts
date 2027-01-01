@@ -1,3 +1,4 @@
+import { delay } from '../delay.ts'
 import {
   createDefaultBasename,
   createMp4Filename,
@@ -52,6 +53,7 @@ type VodSettings = Readonly<{
 type DownloadJobData = {
   isVod: boolean
   vod?: VodSettings
+  retrying?: number
   paused?: boolean
   restoredSegments?: number
   recoveryUnavailable?: boolean
@@ -88,6 +90,7 @@ type DownloadJobData = {
 
 export type DownloadJobSnapshot = Readonly<
   DownloadJobData & {
+    canMoveDown?: boolean
     queuePosition?: number
   }
 >
@@ -96,7 +99,23 @@ export type DownloadSnapshot = Readonly<{
   jobs: readonly DownloadJobSnapshot[]
 }>
 
+// A replay's output size is only an estimate. Count complete segments for
+// replays and segmented clips that have no exact byte length.
+export function getDownloadProgress(job: DownloadJobSnapshot) {
+  const media = job.media
+  const bySegment =
+    job.isVod ||
+    (media?.kind === 'hls-ts' &&
+      !media.sourceBytes &&
+      media.logicalSegmentCount > 1)
+  const total = bySegment ? media?.logicalSegmentCount : media?.sourceBytes
+  const value = bySegment ? job.completedSegments : job.writtenBytes
+  const percentage = total ? Math.min(100, (value * 100) / total) : undefined
+  return { total, value, percentage }
+}
+
 export type DownloadActivitySummary = Readonly<{
+  progress?: Readonly<{ percent: number; paused: boolean }>
   activeCount: number
   attention: boolean
   error: boolean
@@ -194,8 +213,9 @@ export function createDownloadManager(
   let snapshot: DownloadSnapshot = {
     jobs: [],
   }
-  // Process one video at a time to bound concurrent media buffers.
-  let reservedMediaJobId: string | undefined
+  const reserved = new Set<string>()
+  let maxDownloads = 1
+  let retryClips = false
 
   function publish() {
     rebuildPublishedViews()
@@ -211,6 +231,7 @@ export function createDownloadManager(
 
   function rebuildPublishedViews() {
     const queuePositions = new Map<string, number>()
+    let progress: DownloadActivitySummary['progress']
     let activeCount = 0
     let attention = false
     let error = false
@@ -227,6 +248,16 @@ export function createDownloadManager(
     const snapshotJobs = [...jobs.values()].map((job) => {
       if (ACTIVE_STATUSES.has(job.status)) {
         activeCount += 1
+      }
+
+      // A paused replay must not hide an active clip in the top bar.
+      if (
+        job.status === 'active' &&
+        (!progress || (progress.paused && !job.paused))
+      ) {
+        const { percentage } = getDownloadProgress(job)
+        if (percentage !== undefined)
+          progress = { percent: Math.floor(percentage), paused: !!job.paused }
       }
 
       if (job.status === 'queued') {
@@ -246,11 +277,13 @@ export function createDownloadManager(
 
       return {
         ...job,
+        canMoveDown: job.status === 'queued' && job.id !== mediaQueue.at(-1),
         queuePosition:
           job.status === 'queued' ? queuePositions.get(job.id) : undefined,
       }
     })
     const nextActivitySummary: DownloadActivitySummary = {
+      ...(progress && { progress }),
       activeCount,
       attention,
       error,
@@ -650,12 +683,12 @@ export function createDownloadManager(
       // Reserve before the first async comparison. Two pickers resolving
       // together must not queue two writes to the same file.
       const handle = destination.handle
-      const reserved = handle
+      const handles = handle
         ? [...runtimes.values()].map((other) => other.destination?.handle)
         : []
       runtime.destination = destination
       if (handle) {
-        for (const other of reserved) {
+        for (const other of handles) {
           if (!other) continue
           if (handle === other || (await handle.isSameEntry(other))) {
             throw new ClipDownloadError(
@@ -682,23 +715,17 @@ export function createDownloadManager(
 
   function enqueueMedia(job: MutableJob) {
     const jobId = job.id
-    if (reservedMediaJobId) {
-      job.status = 'queued'
-      mediaQueue.push(jobId)
-      publish()
-      return
-    }
-
-    reservedMediaJobId = jobId
-
-    void startReservedJob(jobId)
+    job.status = 'queued'
+    mediaQueue.push(jobId)
+    advanceMediaQueue()
+    if (job.status === 'queued') publish()
   }
 
   async function startReservedJob(jobId: string) {
     const job = jobs.get(jobId)
     const runtime = runtimes.get(jobId)
 
-    if (!job || !runtime || !runtime.plan || reservedMediaJobId !== jobId) {
+    if (!job || !runtime || !runtime.plan || !reserved.has(jobId)) {
       return
     }
 
@@ -717,6 +744,7 @@ export function createDownloadManager(
     job.processedBytes = 0
     job.paused = false
     job.startedAt = dependencies.now()
+    job.retrying = undefined
     job.status = 'active'
     job.writtenBytes = 0
     try {
@@ -794,7 +822,50 @@ export function createDownloadManager(
           },
           run,
         )
-      } else await run()
+      } else if (job.isVod) await run()
+      else {
+        // A partial MP4 cannot be appended safely. Abort it before opening
+        // a fresh sink and use a newly inspected URL on each retry.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            if (attempt) {
+              job.retrying = attempt
+              job.writtenBytes = 0
+              job.completedSegments = 0
+              publish()
+              await delay(attempt * 1000, abortController.signal)
+              const fresh = await dependencies.inspectClip(
+                job.clipId,
+                abortController.signal,
+                { pageUrl: job.pageUrl },
+              )
+              if (!isCurrent(jobId, generation)) return
+              plan = fresh.plan
+              runtime.plan = plan
+              job.media = summarizeMediaPlan(plan)
+              job.retrying = undefined
+              job.startedAt = dependencies.now()
+              job.fetchedBytes = 0
+              job.processedBytes = 0
+              job.phase = 'fetching'
+              publish()
+            }
+            await run()
+            break
+          } catch (error) {
+            if (
+              !retryClips ||
+              attempt >= 2 ||
+              !isCurrent(jobId, generation) ||
+              !canRetryClip(job, error)
+            )
+              throw error
+            flushProgressTimer(runtime)
+            await abortSink(runtime, error)
+            if (!isCurrent(jobId, generation)) return
+          }
+        }
+      }
 
       if (!isCurrent(jobId, generation)) {
         return
@@ -817,6 +888,7 @@ export function createDownloadManager(
       const displayError = toDisplayError(error)
       flushProgressTimer(runtime)
       job.completedAt = dependencies.now()
+      job.retrying = undefined
       job.error = displayError.code === 'cancelled' ? undefined : displayError
       job.phase = undefined
       job.status = displayError.code === 'cancelled' ? 'cancelled' : 'failed'
@@ -891,15 +963,12 @@ export function createDownloadManager(
     job.error = undefined
     job.phase = undefined
     job.status = 'cancelled'
+    job.retrying = undefined
     job.paused = false
     job.acknowledged = false
     cleanupAttempt(runtime)
 
-    if (reservedMediaJobId === jobId) {
-      releaseMediaSlot(jobId)
-    } else {
-      publish()
-    }
+    releaseMediaSlot(jobId)
   }
 
   function retry(jobId: string) {
@@ -990,32 +1059,37 @@ export function createDownloadManager(
   }
 
   function releaseMediaSlot(jobId: string) {
-    if (reservedMediaJobId === jobId) {
-      reservedMediaJobId = undefined
-    }
-
+    reserved.delete(jobId)
     advanceMediaQueue()
     publish()
   }
 
+  function configure(limit: number, retries: boolean) {
+    maxDownloads = Number.isInteger(limit) ? Math.min(3, Math.max(1, limit)) : 1
+    retryClips = retries
+    advanceMediaQueue()
+  }
+
+  function moveQueued(jobId: string, direction: -1 | 1) {
+    const index = mediaQueue.indexOf(jobId)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= mediaQueue.length) return
+    mediaQueue.splice(index, 1)
+    mediaQueue.splice(target, 0, jobId)
+    publish()
+  }
+
   function advanceMediaQueue() {
-    if (reservedMediaJobId) {
-      return
-    }
-
-    while (mediaQueue.length > 0) {
-      const jobId = mediaQueue.shift()
-      const job = jobId ? jobs.get(jobId) : undefined
-      const runtime = jobId ? runtimes.get(jobId) : undefined
-
-      if (!jobId || !job || !runtime || job.status !== 'queued') {
-        continue
-      }
-
-      reservedMediaJobId = jobId
-
-      void startReservedJob(jobId)
-      return
+    while (reserved.size < maxDownloads && mediaQueue.length) {
+      const vodActive = [...reserved].some((id) => jobs.get(id)?.isVod)
+      const index = mediaQueue.findIndex(
+        (id) => !vodActive || !jobs.get(id)?.isVod,
+      )
+      if (index < 0) return
+      const [id] = mediaQueue.splice(index, 1)
+      if (jobs.get(id)?.status !== 'queued') continue
+      reserved.add(id)
+      void startReservedJob(id)
     }
   }
 
@@ -1065,6 +1139,8 @@ export function createDownloadManager(
     acknowledgeAttention,
     cancel,
     clearInactive,
+    configure,
+    moveQueued,
     discardProgress,
     getActivitySummary,
     getSnapshot,
@@ -1092,6 +1168,14 @@ function createJobId() {
   return id
 }
 
+function canRetryClip(job: MutableJob, error: unknown) {
+  return (
+    job.phase !== 'finalizing' &&
+    (error instanceof TypeError ||
+      (error instanceof ClipDownloadError && error.code === 'media-request'))
+  )
+}
+
 function removeFromQueue(queue: string[], jobId: string) {
   const index = queue.indexOf(jobId)
 
@@ -1105,6 +1189,8 @@ function activitySummariesEqual(
   right: DownloadActivitySummary,
 ) {
   return (
+    left.progress?.percent === right.progress?.percent &&
+    left.progress?.paused === right.progress?.paused &&
     left.activeCount === right.activeCount &&
     left.attention === right.attention &&
     left.error === right.error &&

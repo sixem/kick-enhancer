@@ -1,3 +1,14 @@
+import { selectedChannels } from '../features/liveAlerts/model.ts'
+
+function text(value: unknown) {
+  return typeof value === 'string' ? value.slice(0, 512) : ''
+}
+function color(value: unknown, fallback: string) {
+  return typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value)
+    ? value
+    : fallback
+}
+
 export const SETTINGS_VERSION = 9
 
 export const CHAT_FONT_FAMILIES = [
@@ -34,6 +45,14 @@ export function parseQuality(value: unknown) {
 export type Settings = Readonly<{
   player: PlayerSettings
   chat: Readonly<{
+    highlightWords: string
+    muteWords: string
+    mentionName: string
+    highlightColor: string
+    mentionColor: string
+    matchCase: boolean
+    wholeWords: boolean
+    matchAuthors: boolean
     deletedMessageCacheSize: number
     fontFamily: ChatFontFamily | null
     fontSize: number | null
@@ -44,6 +63,12 @@ export type Settings = Readonly<{
     showDeletedMessages: boolean
   }>
   ui: Readonly<{
+    liveAlerts: boolean
+    alertSound: boolean
+    alertChannels: string
+    resumeVods: boolean
+    clipLimit: number
+    retryClips: boolean
     reduceBackgroundActivity: boolean
     classicKick: boolean
     disableBackgroundGradient: boolean
@@ -88,6 +113,14 @@ export const CHAT_MESSAGE_SPACING_MIN = 0
 export const DEFAULT_SETTINGS: Settings = {
   player: { volume: null, speed: null, quality: null, theater: null },
   chat: {
+    highlightWords: '',
+    muteWords: '',
+    mentionName: '',
+    highlightColor: '#53fc18',
+    mentionColor: '#ffb545',
+    matchCase: false,
+    wholeWords: false,
+    matchAuthors: false,
     deletedMessageCacheSize: CHAT_DELETED_MESSAGE_CACHE_SIZE_DEFAULT,
     fontFamily: null,
     fontSize: null,
@@ -98,6 +131,12 @@ export const DEFAULT_SETTINGS: Settings = {
     showDeletedMessages: false,
   },
   ui: {
+    liveAlerts: false,
+    alertSound: false,
+    alertChannels: '',
+    resumeVods: false,
+    clipLimit: 1,
+    retryClips: true,
     reduceBackgroundActivity: true,
     classicKick: false,
     disableBackgroundGradient: false,
@@ -142,6 +181,14 @@ export function parseSettings(value: unknown): Settings {
       theater: typeof player.theater === 'boolean' ? player.theater : null,
     },
     chat: {
+      highlightWords: text(chat.highlightWords),
+      muteWords: text(chat.muteWords),
+      mentionName: text(chat.mentionName).slice(0, 64),
+      highlightColor: color(chat.highlightColor, '#53fc18'),
+      mentionColor: color(chat.mentionColor, '#ffb545'),
+      matchCase: chat.matchCase === true,
+      wholeWords: chat.wholeWords === true,
+      matchAuthors: chat.matchAuthors === true,
       deletedMessageCacheSize: normalizeDeletedMessageCacheSize(
         chat.deletedMessageCacheSize,
       ),
@@ -162,6 +209,12 @@ export function parseSettings(value: unknown): Settings {
       showDeletedMessages: chat.showDeletedMessages === true,
     },
     ui: {
+      liveAlerts: ui.liveAlerts === true,
+      alertSound: ui.alertSound === true,
+      alertChannels: selectedChannels(ui.alertChannels).join(','),
+      resumeVods: ui.resumeVods === true,
+      clipLimit: ui.clipLimit === 2 || ui.clipLimit === 3 ? ui.clipLimit : 1,
+      retryClips: ui.retryClips !== false,
       reduceBackgroundActivity: ui.reduceBackgroundActivity !== false,
       classicKick: ui.classicKick === true,
       disableBackgroundGradient: ui.disableBackgroundGradient === true,

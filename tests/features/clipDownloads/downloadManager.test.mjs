@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createDownloadManager } from '../../../src/features/clipDownloads/manager/downloadManagerCore.ts'
+import {
+  createDownloadManager,
+  getDownloadProgress,
+} from '../../../src/features/clipDownloads/manager/downloadManagerCore.ts'
 import { waitFor } from '../../support/waitFor.mjs'
 import {
   createManagerDependencies,
@@ -304,6 +307,7 @@ test('caches published download and activity snapshots', async () => {
   assert.notEqual(manager.getActivitySummary(), readyActivity)
   assert.deepEqual(manager.getActivitySummary(), {
     activeCount: 1,
+    progress: { percent: 0, paused: false },
     attention: false,
     error: false,
     queuedCount: 0,
@@ -315,6 +319,27 @@ test('caches published download and activity snapshots', async () => {
     () => job(manager, jobId)?.status === 'completed',
     'the download to publish its completed snapshot',
   )
+  assert.equal(manager.getActivitySummary().progress, undefined)
+})
+
+test('progress uses written bytes, then measurable HLS segments, never an estimated file size', () => {
+  const job = {
+    isVod: false,
+    writtenBytes: 29,
+    completedSegments: 1,
+    media: { kind: 'direct-mp4', sourceBytes: 100, logicalSegmentCount: 1 },
+  }
+  assert.equal(getDownloadProgress(job).percentage, 29)
+  job.media = {
+    kind: 'direct-mp4',
+    logicalSegmentCount: 1,
+    estimatedBytes: 200,
+  }
+  assert.equal(getDownloadProgress(job).percentage, undefined)
+  job.media = { kind: 'hls-ts', logicalSegmentCount: 4 }
+  assert.equal(getDownloadProgress(job).percentage, 25)
+  job.completedSegments = 4
+  assert.equal(getDownloadProgress(job).percentage, 100)
 })
 
 test('a late failure cleanup cannot overwrite a successful retry', async () => {

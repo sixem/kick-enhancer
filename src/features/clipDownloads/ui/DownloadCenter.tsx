@@ -243,6 +243,15 @@ function DownloadQueue({
   jobs: readonly DownloadJobSnapshot[]
   onSelect: (jobId: string) => void
 }>) {
+  // Keep completed and active rows in place when the user changes priority.
+  const queued = jobs
+    .filter((job) => job.queuePosition)
+    .sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0))
+  let next = 0
+  const ordered =
+    queued.length > 1
+      ? jobs.map((job) => (job.queuePosition ? queued[next++] : job))
+      : jobs
   return (
     <ListView
       ariaLabel="Video downloads"
@@ -257,7 +266,7 @@ function DownloadQueue({
       getRowClassName={(job) =>
         job.id === focusedJobId ? 'ke-download-queue__row--selected' : undefined
       }
-      items={jobs}
+      items={ordered}
       onItemActivate={(job) => onSelect(job.id)}
     />
   )

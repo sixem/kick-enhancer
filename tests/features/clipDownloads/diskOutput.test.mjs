@@ -96,6 +96,46 @@ test('keeps filenames and range when quality changes, validates before opening a
   assert.equal(clips.length, 1)
 })
 
+test('top bar tracks only the active VOD range and resets on queue handoff', async () => {
+  const runs = []
+  const manager = managerWith({
+    downloadMediaPlan: async (_plan, _sink, _signal, { onProgress }) => {
+      const done = deferred()
+      runs.push({ done, onProgress })
+      await done.promise
+    },
+  })
+  const first = await ready(manager, 'a')
+  const next = await ready(manager, 'b')
+  manager.updateVod(first, { from: '10' })
+  manager.requestDownload(first)
+  manager.requestDownload(next)
+  await waitFor(() => runs.length === 1, 'first transfer')
+  runs[0].onProgress({
+    completedSegments: 1,
+    restoredSegments: 1,
+    fetchedBytes: 0,
+    phase: 'writing',
+    processedBytes: 1024,
+    writtenBytes: 950,
+  })
+  manager.togglePause(first)
+  const paused = manager.getActivitySummary()
+  assert.deepEqual(paused.progress, { percent: 50, paused: true })
+  assert.equal(paused.queuedCount, 1)
+  manager.togglePause(first)
+  assert.deepEqual(manager.getActivitySummary().progress, {
+    percent: 50,
+    paused: false,
+  })
+  runs[0].done.resolve()
+  await waitFor(() => runs.length === 2, 'next transfer')
+  assert.equal(manager.getActivitySummary().progress.percent, 0)
+  manager.cancel(next)
+  assert.equal(manager.getActivitySummary().progress, undefined)
+  runs[1].done.resolve()
+})
+
 test('pause holds the media slot, resume continues, and cancelling a pause wakes the worker', async () => {
   const segments = [deferred(), deferred()]
   let runs = 0,

@@ -16,6 +16,7 @@ import {
 import { RecoveryActions } from './RecoveryActions'
 import {
   downloadManager,
+  getDownloadProgress,
   type DownloadJobSnapshot,
 } from '../manager/downloadManager'
 
@@ -156,6 +157,16 @@ export function DownloadJobDetail({ job, onRemove }: DownloadJobDetailProps) {
             job.queuePosition ? `Queued · #${job.queuePosition}` : 'Queued'
           }
         >
+          {(job.queuePosition ?? 0) > 1 && (
+            <Button onClick={() => downloadManager.moveQueued(job.id, -1)}>
+              Move up
+            </Button>
+          )}
+          {job.canMoveDown && (
+            <Button onClick={() => downloadManager.moveQueued(job.id, 1)}>
+              Move down
+            </Button>
+          )}
           <Button onClick={() => downloadManager.cancel(job.id)}>Cancel</Button>
         </StatusPanel>
       ) : null}
@@ -358,13 +369,10 @@ function VodFields({ job }: Readonly<{ job: DownloadJobSnapshot }>) {
 }
 
 function ActiveView({ job }: Readonly<{ job: DownloadJobSnapshot }>) {
-  const total = job.isVod
-    ? job.media?.logicalSegmentCount
-    : job.media?.sourceBytes
-  const value = job.isVod ? job.completedSegments : job.writtenBytes
-  const percentage = total ? Math.min(100, (value / total) * 100) : undefined
-  const phaseLabel =
-    job.phase === 'finalizing'
+  const { total, value, percentage } = getDownloadProgress(job)
+  const phaseLabel = job.retrying
+    ? `Retrying · ${job.retrying}/2`
+    : job.phase === 'finalizing'
       ? formatPhase(job.phase)
       : job.paused
         ? 'Paused'
@@ -379,11 +387,10 @@ function ActiveView({ job }: Readonly<{ job: DownloadJobSnapshot }>) {
           <span>{phaseLabel}</span>
           <span>
             {formatBytes(job.writtenBytes)}
-            {job.isVod
-              ? ` · ${percentage?.toFixed(1)}%`
-              : total
-                ? ` of ${formatBytes(total)} - ${percentage?.toFixed(1)}%`
-                : ` - ${job.completedSegments}/${job.media?.logicalSegmentCount ?? '?'} segments`}
+            {job.media?.sourceBytes && !job.isVod
+              ? ` of ${formatBytes(job.media.sourceBytes)}`
+              : ''}
+            {percentage !== undefined ? ` · ${percentage.toFixed(1)}%` : null}
           </span>
         </div>
         <progress

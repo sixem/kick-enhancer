@@ -434,3 +434,46 @@ test('legacy recovery size uses file metadata and invalid channels never become 
     true,
   )
 })
+
+test('one replay at a time with spare capacity available for clips', async () => {
+  const manager = createDownloadManager(
+    createManagerDependencies({
+      inspectVod: async (clipId) => ({
+        clipId,
+        metadata: { pageUrl, title: 'Replay' },
+        plan: planFor(),
+      }),
+      chooseDestination: async (filename) => ({
+        filename,
+        temporary: false,
+        open: async () => ({ abort: async () => {}, close: async () => {} }),
+      }),
+      downloadMediaPlan: (_plan, _sink, signal) =>
+        new Promise((resolve) =>
+          signal.addEventListener('abort', resolve, { once: true }),
+        ),
+    }),
+  )
+  manager.configure(3, false)
+  const other = id.replace('1234', '5678')
+  const a = manager.inspectVod(id, pageUrl)
+  const b = manager.inspectVod(other, pageUrl.replace(id, other))
+  const c = manager.inspectClip('clip_one', 'https://kick.com/test')
+  await until(() =>
+    [a, b, c].every((key) => job(manager, key).status === 'ready'),
+  )
+  manager.requestDownload(a)
+  await until(() => job(manager, a).status === 'active')
+  manager.requestDownload(b)
+  await until(() => job(manager, b).status === 'queued')
+  manager.togglePause(a)
+  assert.equal(manager.getActivitySummary().progress.paused, true)
+  manager.requestDownload(c)
+  assert.equal(manager.getActivitySummary().progress.paused, false)
+  assert.equal(job(manager, c).status, 'active')
+  assert.equal(job(manager, b).status, 'queued')
+  manager.cancel(a)
+  assert.equal(job(manager, b).status, 'active')
+  manager.cancel(b)
+  manager.cancel(c)
+})

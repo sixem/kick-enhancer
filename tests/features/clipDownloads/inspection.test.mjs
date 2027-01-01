@@ -73,6 +73,7 @@ test('normalizes API metadata and an observed HLS media plan', async () => {
 
   assert.equal(requests.length, 3)
   assert.equal(requests[0].url, 'https://web.kick.com/api/v1/clips/clip_test')
+  assert.equal(requests[0].options.cache, 'no-store')
   assert.equal(inspection.metadata.category, 'Just Chatting')
   assert.equal(inspection.metadata.channel, 'channel')
   assert.equal(inspection.metadata.creator, 'clipper')

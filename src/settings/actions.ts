@@ -137,7 +137,7 @@ export function setHideRecommendedChannels(hidden: boolean) {
   return updateUiSetting('hideRecommendedChannels', hidden)
 }
 
-function updateChatSetting<Key extends keyof ChatSettings>(
+export function updateChatSetting<Key extends keyof ChatSettings>(
   key: Key,
   value: ChatSettings[Key],
 ) {
@@ -150,7 +150,7 @@ function updateChatSetting<Key extends keyof ChatSettings>(
   }))
 }
 
-function updateUiSetting<Key extends keyof UiSettings>(
+export function updateUiSetting<Key extends keyof UiSettings>(
   key: Key,
   value: UiSettings[Key],
 ) {

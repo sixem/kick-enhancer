@@ -30,6 +30,17 @@ const UPTIME_REFRESH_INTERVAL_MS = 60 * 1000
 
 const log = createLogger('viewer-counts')
 const store = new ViewerCountStore()
+export function recentStreamId(slug: string, now: number) {
+  const stream = store.get(slug, now)
+  if (
+    stream &&
+    stream.capturedAt <= now &&
+    now - stream.capturedAt < 45_000 &&
+    stream.source !== 'current-viewers'
+  )
+    return stream.livestreamId
+}
+
 const acquisition = new ViewerCountAcquisition({
   onData: () => scheduleRender('network'),
   store,

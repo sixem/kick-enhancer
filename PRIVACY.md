@@ -12,7 +12,13 @@ With chat statistics enabled, the extension uses message IDs, message types and 
 
 When you select a clip, the extension requests clip details and media from KICK. It processes the video in your browser and saves the MP4 through your browser's download feature or to a file you select. Clip details can include the clip URL, title, thumbnail and creator's username.
 
+Optional live alerts check selected channels against recent stream data and request missing status information from KICK while a KICK tab is open. Desktop notifications use the browser’s notification permission for kick.com and show the channel name. The selected channels are saved with your settings. The last checked stream IDs and check times are stored locally to prevent duplicate alerts.
+
+Optional chat filters compare visible messages against your keywords, muted words and mention name on your device. They can also match sender names. The filters do not save messages. Your filter preferences are included in settings exports.
+
 ## Storage and controls
+
+Optional VOD playback history stores replay IDs, playback positions, durations and update times locally, separately from settings exports. It keeps up to 200 entries, ignores entries older than 90 days and removes expired entries when saving. Turning off Resume VODs clears the saved history. KICK page scripts may see the progress indicators displayed on replay cards.
 
 For VOD downloads, the extension requests the public replay page, playlists and selected video segments from KICK without sending account credentials. It processes video locally and writes the MP4 to the file you choose. When direct saving is unavailable, the extension uses temporary storage on the kick.com origin and hands the completed file to the browser for download. Scripts on that origin may be able to access the temporary video. The extension schedules removal after 30 minutes and checks for leftover files older than a day on the next temporary download. Clearing KICK site data also removes these temporary files.
 

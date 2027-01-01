@@ -18,6 +18,7 @@ html[data-ke-classic] {
   body,
   header.fixed:has([data-testid='kicks-top-nav'], [data-testid='login']),
   #sidebar-wrapper,
+  #channel-content [data-tab-row],
   #channel-chatroom {
     background-color: #000;
   }

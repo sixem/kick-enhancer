@@ -134,6 +134,12 @@ export async function checkExtension(target, pageCode, contentCode) {
     await until(() => saved, 'settings write')
     assert.equal(saved.ui.showHiddenViewerCounts, false)
     assert.equal(saved.ui.classicKick, true)
+    assert.equal(saved.ui.clipLimit, 1)
+    assert.equal(saved.ui.resumeVods, false)
+    assert.equal(saved.ui.liveAlerts, false)
+    assert.equal(saved.ui.alertChannels, '')
+    assert.equal(saved.chat.muteWords, '')
+    assert.equal(saved.chat.highlightWords, '')
     assert.equal(document.querySelectorAll('script').length, 0)
 
     // KICK can reuse a channel toolbar across clip and replay routes.
