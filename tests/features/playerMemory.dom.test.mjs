@@ -127,6 +127,7 @@ test('player fallback excludes cached routes and ambiguous previews', (t) => {
   const doc = w.document
   doc.body.innerHTML = `<div style="display: none !important;"><main><div id="injected-channel-player"><video id="video-player"></video></div></main></div>
   <main><video></video><div id="injected-channel-player"><video id="renamed"></video></div></main>`
+  doc.documentElement.style.setProperty('--chatroom-timestamps-display', 'none')
   const video = doc.getElementById('renamed')
   assert.equal(mainVideo(doc)?.id, 'renamed')
   video.after(doc.createElement('video'))

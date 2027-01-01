@@ -117,12 +117,64 @@ export async function checkExtension(target, pageCode, contentCode) {
       'popup clip action',
     )
     find('[data-kick-enhancer=top-nav-button]').click()
-    const streamsTab = () =>
-      [...document.querySelectorAll('[role=tab]')].find((tab) =>
-        tab.textContent.includes('Streams'),
+    const settingsTab = (name) =>
+      [...document.querySelectorAll('.ke-settings-modal [role=tab]')].find(
+        (tab) => tab.textContent === name,
       )
-    const tab = await until(streamsTab, 'settings tabs')
-    tab.click()
+    const firstTab = await until(() => settingsTab('About'), 'settings tabs')
+    assert.equal(firstTab.getAttribute('aria-selected'), 'true')
+    assert.ok(find('.ke-about__icon'))
+    assert.ok(find('.ke-tabs__panel-content--centered .ke-about'))
+    assert.deepEqual(
+      [...document.querySelectorAll('.ke-about__links a')].map((a) => a.href),
+      [
+        'https://github.com/sixem/kick-enhancer',
+        'https://github.com/sixem/kick-enhancer/issues',
+        'https://github.com/sixem/kick-enhancer/releases',
+      ],
+    )
+    const optimization = () => find('#kick-enhancer-page-rendering')
+    assert.ok(optimization()?.textContent.includes('#upcoming-streams'))
+    assert.ok(optimization()?.textContent.includes('media-card-thumbnail'))
+    settingsTab('Interface').click()
+    const renderToggle = await until(
+      () =>
+        [...document.querySelectorAll('.ke-toggle')]
+          .find((label) =>
+            label.textContent.includes('Optimize page rendering'),
+          )
+          ?.querySelector('input'),
+      'page rendering toggle',
+    )
+    assert.equal(renderToggle.checked, true)
+    renderToggle.click()
+    await until(
+      () => !optimization() && saved?.ui.optimizeRendering === false,
+      'disable rendering optimizations',
+    )
+    assert.ok(document.documentElement.hasAttribute('data-ke-classic'))
+    renderToggle.click()
+    await until(
+      () => optimization() && saved?.ui.optimizeRendering === true,
+      'enable rendering optimizations',
+    )
+    for (const [name, control] of [
+      ['Interface', 'Classic KICK'],
+      ['Downloads', 'Simultaneous downloads'],
+      ['Chat', 'Hide chat leaderboard'],
+      ['About', 'Export settings'],
+      ['Diagnostics', 'Endpoint health'],
+      ['Streams', 'Live notifications'],
+    ]) {
+      const tab = settingsTab(name)
+      assert.ok(tab, name)
+      tab.click()
+      const panel = document.getElementById(tab.getAttribute('aria-controls'))
+      await until(
+        () => panel && !panel.hidden && panel.textContent.includes(control),
+        control,
+      )
+    }
     const toggle = await until(
       () =>
         [...document.querySelectorAll('.ke-toggle')].find((label) =>
@@ -131,7 +183,10 @@ export async function checkExtension(target, pageCode, contentCode) {
       'viewer toggle',
     )
     toggle.querySelector('input').click()
-    await until(() => saved, 'settings write')
+    await until(
+      () => saved?.ui.showHiddenViewerCounts === false,
+      'settings write',
+    )
     assert.equal(saved.ui.showHiddenViewerCounts, false)
     assert.equal(saved.ui.classicKick, true)
     assert.equal(saved.ui.clipLimit, 1)

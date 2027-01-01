@@ -10,8 +10,9 @@
 - Remember volume, playback speed, quality and theater mode across channels. Settings sync across tabs.
 - Remember the sidebar state, hide recommendations and filter gambling streams from followed channels.
 - Hide the autoplaying homepage carousel and chat leaderboard.
+- Skip offscreen thumbnails and Upcoming Streams rows for smoother scrolling and resizing.
 - Switch to **Classic KICK** or disable background gradients in the modern layout.
-- Get desktop alerts for selected channels while a KICK tab is open. Enable **Live notifications** under **Streams / Clips**, then use the bell beside a channel name.
+- Get desktop alerts for selected channels while a KICK tab is open. Enable **Live notifications** under **Streams**, then use the bell beside a channel name.
 - Resume unfinished VODs and show watch progress on replay thumbnails.
 - Highlight keywords and mentions or mute matching chat messages.
 - Adjust chat fonts, spacing and dividers. Optionally keep deleted messages visible.

@@ -79,6 +79,7 @@ export const startViewerEnhancements = singleInstance(() => {
   const stopWatchingSettings = observeSection(
     'ui',
     [
+      'optimizeRendering',
       'showHiddenViewerCounts',
       'showStreamUptime',
       'hideFollowingRecommendations',

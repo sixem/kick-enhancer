@@ -15,6 +15,7 @@ test('round-trips current settings without a compatibility warning', () => {
 
   assert.deepEqual(result.settings, DEFAULT_SETTINGS)
   assert.equal(result.compatibilityWarning, false)
+  assert.equal(result.settings.ui.optimizeRendering, true)
   assert.equal(result.settings.ui.reduceBackgroundActivity, true)
   assert.equal(result.settings.chat.showDeletedMessages, false)
   assert.equal(result.settings.chat.deletedMessageCacheSize, 250)
@@ -31,6 +32,7 @@ test('round-trips non-default settings without a compatibility warning', () => {
     ui: {
       ...DEFAULT_SETTINGS.ui,
       classicKick: true,
+      optimizeRendering: false,
       reduceBackgroundActivity: false,
       disableBackgroundGradient: true,
       hideChatLeaderboard: true,
@@ -74,6 +76,7 @@ test('imports older settings and defaults newer values', () => {
   )
 
   assert.equal(result.compatibilityWarning, true)
+  assert.equal(result.settings.ui.optimizeRendering, true)
   assert.equal(result.settings.ui.reduceBackgroundActivity, true)
   assert.equal(result.settings.ui.classicKick, false)
   assert.equal(result.settings.ui.disableBackgroundGradient, false)

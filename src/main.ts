@@ -19,6 +19,7 @@ import {
 import { startHomepageCarouselVisibility } from './features/homepageCarousel'
 import { startLiveAlerts } from './features/liveAlerts'
 import { startVodHistory } from './features/vodHistory'
+import { startPageRendering } from './features/pageRendering'
 import { startPlayerMemory } from './features/playerMemory'
 import { startRecommendedChannelsVisibility } from './features/recommendedChannels'
 import { startSidebarStateMemory } from './features/sidebarState'
@@ -60,6 +61,7 @@ async function start() {
       ),
     ),
     startClassicKick(),
+    startPageRendering(),
     startBackgroundGradientVisibility(),
     startChatAppearance(),
     startChatFilters(),

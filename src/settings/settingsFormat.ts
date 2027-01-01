@@ -70,6 +70,7 @@ export type Settings = Readonly<{
     resumeVods: boolean
     clipLimit: number
     retryClips: boolean
+    optimizeRendering: boolean
     reduceBackgroundActivity: boolean
     classicKick: boolean
     disableBackgroundGradient: boolean
@@ -138,6 +139,7 @@ export const DEFAULT_SETTINGS: Settings = {
     resumeVods: false,
     clipLimit: 1,
     retryClips: true,
+    optimizeRendering: true,
     reduceBackgroundActivity: true,
     classicKick: false,
     disableBackgroundGradient: false,
@@ -216,6 +218,7 @@ export function parseSettings(value: unknown): Settings {
       resumeVods: ui.resumeVods === true,
       clipLimit: ui.clipLimit === 2 || ui.clipLimit === 3 ? ui.clipLimit : 1,
       retryClips: ui.retryClips !== false,
+      optimizeRendering: ui.optimizeRendering !== false,
       reduceBackgroundActivity: ui.reduceBackgroundActivity !== false,
       classicKick: ui.classicKick === true,
       disableBackgroundGradient: ui.disableBackgroundGradient === true,

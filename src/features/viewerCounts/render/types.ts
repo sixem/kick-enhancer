@@ -5,6 +5,7 @@ export type SidebarHoverTarget = Readonly<{
 }>
 
 export type ViewerCountRenderOptions = Readonly<{
+  optimizeRendering: boolean
   hideFollowingRecommendations: boolean
   hideGamblingStreams: boolean
   hideRecommendedChannels: boolean

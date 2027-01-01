@@ -1,3 +1,4 @@
+import { isHiddenByAncestor } from '../../../dom/visibility.ts'
 import { FOLLOWED_STREAMS_SELECTOR } from '../../shared/following.ts'
 import { getChannelSlugFromHref, getVideoChannelSlug } from '../model/slug.ts'
 import { type ViewerCountStore } from '../model/store.ts'
@@ -27,7 +28,13 @@ export function renderCardSurfaces(
   let uptimes = 0
   let viewerCounts = 0
 
+  // Resolve visibility once per route, not once per card. Cached grids
+  // should neither receive uptime updates nor add network lookup targets.
+  const cachedRoutes = options.optimizeRendering
+    ? Array.from(document.querySelectorAll('main')).filter(isHiddenByAncestor)
+    : []
   for (const card of document.querySelectorAll<HTMLElement>(CARD_SELECTOR)) {
+    if (cachedRoutes.some((route) => route.contains(card))) continue
     if (isCardHiddenByEnhancer(card, options)) {
       ownership.removeCount(card, 'card')
       ownership.removeUptime(card, 'card')

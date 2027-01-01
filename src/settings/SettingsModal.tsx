@@ -14,8 +14,9 @@ import { DiagnosticsTab } from './DiagnosticsTab'
 import { replaceSettings, resetSettings, type Settings } from './settings'
 import {
   ChatSettingsSection,
-  StreamAndClipSettingsSection,
-  VisibilitySettingsSection,
+  StreamSettingsSection,
+  InterfaceSettingsSection,
+  DownloadSettingsSection,
 } from './SettingsSections'
 
 type SettingsModalProps = {
@@ -153,23 +154,30 @@ export function SettingsModal({
                 label: 'About',
               },
               {
-                content: (
-                  <StreamAndClipSettingsSection settings={settings.ui} />
-                ),
+                id: 'interface',
+                label: 'Interface',
+                content: <InterfaceSettingsSection settings={settings.ui} />,
+              },
+              {
+                content: <StreamSettingsSection settings={settings.ui} />,
                 id: 'streams',
-                label: 'Streams / Clips',
+                label: 'Streams',
               },
               {
                 content: (
-                  <ChatSettingsSection open={open} settings={settings.chat} />
+                  <ChatSettingsSection
+                    hideChatLeaderboard={settings.ui.hideChatLeaderboard}
+                    open={open}
+                    settings={settings.chat}
+                  />
                 ),
                 id: 'chat',
                 label: 'Chat',
               },
               {
-                content: <VisibilitySettingsSection settings={settings.ui} />,
-                id: 'visibility',
-                label: 'Visibility',
+                content: <DownloadSettingsSection settings={settings.ui} />,
+                id: 'downloads',
+                label: 'Downloads',
               },
               {
                 content: (

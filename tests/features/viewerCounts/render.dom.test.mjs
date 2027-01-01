@@ -11,6 +11,7 @@ import { ViewerCountStore } from '../../../src/features/viewerCounts/model/store
 import { normalizeViewerCountPayload } from '../../../src/features/viewerCounts/model/normalize.ts'
 
 const DEFAULT_OPTIONS = {
+  optimizeRendering: true,
   hideFollowingRecommendations: false,
   hideGamblingStreams: false,
   hideRecommendedChannels: false,
@@ -44,6 +45,27 @@ test('renders a hidden channel count beside the stream title', (t) => {
     count?.querySelector('.ke-viewer-count-channel__value')?.textContent,
     '1,234',
   )
+})
+
+test('cached pages stop contributing viewer requests until restored', (t) => {
+  const doc = installDom(t, '/browse')
+  doc.documentElement.style.setProperty('--chatroom-timestamps-display', 'none')
+  doc.body.innerHTML =
+    '<div><main><article data-testid="livestream-results-card"><a data-testid="media-card-thumbnail" href="/card-one"><span>LIVE</span></a></article></main></div>'
+  const store = createStore([stream('card-one', { viewerCount: 1234 })])
+  const targets = (options = DEFAULT_OPTIONS) => [
+    ...renderViewerCounts(store, undefined, options).targetSlugs,
+  ]
+  const route = doc.body.firstElementChild
+  assert.deepEqual(targets(), ['card-one'])
+  route.style.cssText = 'color:red;display:none!important'
+  assert.deepEqual(targets(), [])
+  assert.equal(doc.querySelector('[data-ke-viewer-count]'), null)
+  assert.deepEqual(targets({ ...DEFAULT_OPTIONS, optimizeRendering: false }), [
+    'card-one',
+  ])
+  route.style.display = ''
+  assert.deepEqual(targets(), ['card-one'])
 })
 
 test('renders and reconciles card count and uptime elements', (t) => {

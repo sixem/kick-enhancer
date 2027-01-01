@@ -1,3 +1,4 @@
+import { isHiddenByAncestor } from '../dom/visibility.ts'
 import { PLAYER_SELECTOR as PLAYER } from '../dom/kickSelectors.ts'
 import {
   parseQuality,
@@ -16,12 +17,7 @@ export function mainVideo(doc: Document) {
   let fallback: HTMLVideoElement | null = null
   let ambiguous = false
   for (const video of videos) {
-    if (
-      video.closest(
-        '[hidden], [style*="display: none"], [style*="display:none"]',
-      )
-    )
-      continue
+    if (isHiddenByAncestor(video)) continue
     if (video.id === 'video-player') return video
     if (fallback) ambiguous = true
     fallback = video

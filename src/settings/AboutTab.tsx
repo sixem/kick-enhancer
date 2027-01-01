@@ -12,6 +12,13 @@ import {
   type Settings,
 } from './settings'
 
+const projectUrl = packageMetadata.repository.url.replace(/\.git$/, '')
+const links = [
+  ['GitHub', projectUrl],
+  ['Issues', packageMetadata.bugs.url],
+  ['Releases', `${projectUrl}/releases`],
+] as const
+
 type AboutTabProps = Readonly<{
   onImportError: () => void
   onImportRequest: (settings: Settings, compatibilityWarning: boolean) => void
@@ -71,8 +78,16 @@ export function AboutTab({ onImportError, onImportRequest }: AboutTabProps) {
         </h3>
         <p className="ke-about__version">Version {packageMetadata.version}</p>
       </div>
+      <nav aria-label="Project links" className="ke-about__links">
+        {links.map(([label, href]) => (
+          <a key={label} href={href} target="_blank" rel="noopener noreferrer">
+            {label}
+          </a>
+        ))}
+      </nav>
       <p className="ke-about__description">
-        Settings sync across KICK tabs in this browser.
+        Customize KICK’s layout and chat, track live streams, and download clips
+        and VODs.
       </p>
       <div className="ke-about__actions">
         <Button onClick={() => fileInputRef.current?.click()}>

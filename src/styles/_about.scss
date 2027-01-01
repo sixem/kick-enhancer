@@ -47,3 +47,24 @@
   justify-content: center;
   gap: 0.65rem;
 }
+
+.ke-about__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 1.25rem;
+
+  a {
+    color: tokens.$text;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover,
+    &:focus-visible {
+      color: tokens.$accent;
+      text-decoration: underline;
+      text-underline-offset: 0.2rem;
+    }
+  }
+}
