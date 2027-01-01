@@ -1,3 +1,4 @@
+import { isRecord } from '../../validation.ts'
 import { getVodFromHref } from '../clipDownloads/vodPage.ts'
 import { mainVideo } from '../playerMemory.ts'
 
@@ -7,6 +8,13 @@ export type Position = {
   duration: number
   updated: number
 }
+export const HISTORY_LIMIT = 200
+const MIN_PROGRESS = 10
+
+export function canResume(time: number, duration: number) {
+  return time >= MIN_PROGRESS && time < duration - 15
+}
+
 const lifetime = 90 * 86400000
 export function readHistory(raw: string, now = Date.now()): Position[] {
   let entries: unknown
@@ -19,26 +27,20 @@ export function readHistory(raw: string, now = Date.now()): Position[] {
   return entries
     .filter(
       (p: unknown): p is Position =>
-        typeof p === 'object' &&
-        p !== null &&
-        'id' in p &&
-        'duration' in p &&
+        isRecord(p) &&
         typeof p.duration === 'number' &&
-        'time' in p &&
         typeof p.time === 'number' &&
-        'updated' in p &&
         typeof p.updated === 'number' &&
         typeof p.id === 'string' &&
         /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(p.id) &&
         Number.isFinite(p.time) &&
         Number.isFinite(p.duration) &&
-        p.time >= 10 &&
-        p.time < p.duration - 15 &&
+        canResume(p.time, p.duration) &&
         Number.isFinite(p.updated) &&
         p.updated > now - lifetime &&
         p.updated <= now,
     )
-    .slice(0, 200)
+    .slice(0, HISTORY_LIMIT)
 }
 
 export function trackPlayback(
@@ -69,7 +71,7 @@ export function trackPlayback(
     if (
       !Number.isFinite(time) ||
       (time === previous && !current.ended) ||
-      (time < 10 && !current.ended)
+      (time < MIN_PROGRESS && !current.ended)
     )
       return
     previous = time

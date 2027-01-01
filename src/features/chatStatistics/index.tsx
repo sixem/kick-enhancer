@@ -5,12 +5,12 @@ import {
 import { isPagePaused, whilePageActive } from '../../dom/pageActivity'
 import { render } from 'preact'
 
-import { type Dispose } from '../../lifecycle'
+import { singleInstance, type Dispose } from '../../lifecycle'
 import { observeSetting } from '../../settings/settings'
 import { LIVE_CHAT_MARKER_SELECTOR } from '../shared/liveChat.ts'
 import { ChatStatisticsCard, ChatStatisticsTrigger } from './ChatStatisticsView'
 import { getChatStatisticsRuntime } from './runtime.ts'
-import { observeChatStatisticsDom } from './domObservation.ts'
+import { observeChatDom } from '../shared/observeChat.ts'
 import styles from './chatStatistics.scss?inline'
 import {
   findChatStatisticsAnchors,
@@ -25,11 +25,7 @@ const PANEL_HOST_ID = 'kick-enhancer-chat-statistics-panel'
 const STYLE_ID = 'kick-enhancer-chat-statistics-styles'
 const TITLE_HOST_ID = 'kick-enhancer-chat-statistics-title'
 
-let stopActiveFeature: Dispose | undefined
-
-export function startChatStatistics(): Dispose {
-  stopActiveFeature?.()
-
+export const startChatStatistics = singleInstance(() => {
   const runtime = getChatStatisticsRuntime()
   let stopUi: Dispose | undefined
   const stopObserving = observeSetting(
@@ -42,26 +38,13 @@ export function startChatStatistics(): Dispose {
     },
   )
 
-  let stopped = false
-  const stop = () => {
-    if (stopped) {
-      return
-    }
-
-    stopped = true
+  return () => {
     stopObserving()
     stopUi?.()
     stopUi = undefined
     runtime.setCollectionEnabled(false)
-
-    if (stopActiveFeature === stop) {
-      stopActiveFeature = undefined
-    }
   }
-
-  stopActiveFeature = stop
-  return stop
-}
+})
 
 function startStatisticsUi(): Dispose {
   installStyles()
@@ -238,7 +221,7 @@ function startStatisticsUi(): Dispose {
   const stopActivity = whilePageActive(() => {
     const stopSnapshots = runtime.subscribe(applySnapshot)
 
-    const stopDomObserver = observeChatStatisticsDom((mutations) => {
+    const stopDomObserver = observeChatDom((mutations) => {
       const relevant = mutations.filter((mutation) => {
         const target =
           mutation.target instanceof Element

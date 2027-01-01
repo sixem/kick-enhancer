@@ -83,15 +83,30 @@ export function subscribeSettings(listener: SettingsListener) {
 }
 
 // Emits the current selection synchronously, then only when it changes.
+export function observeSection<K extends keyof Settings>(
+  section: K,
+  fields: readonly (keyof Settings[K])[],
+  listener: (section: Settings[K]) => void,
+) {
+  return observeSetting(
+    (settings) => settings[section],
+    listener,
+    (previous, next) =>
+      fields.every((key) => Object.is(previous[key], next[key])),
+  )
+}
+
 export function observeSetting<Value>(
   selector: SettingsSelector<Value>,
   listener: (value: Value) => void,
+  equal?: (previous: Value, next: Value) => boolean,
 ) {
   let currentValue = selector(sync.get())
   notifySettingsListeners([listener], currentValue, reportListenerError)
   return subscribeSettings((settings) => {
     const nextValue = selector(settings)
-    if (Object.is(currentValue, nextValue)) return
+    if (Object.is(currentValue, nextValue) || equal?.(currentValue, nextValue))
+      return
     currentValue = nextValue
     listener(currentValue)
   })

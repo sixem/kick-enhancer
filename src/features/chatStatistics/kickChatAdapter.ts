@@ -1,3 +1,4 @@
+import { isRecord } from '../../validation.ts'
 import { type KickChatEvent, type ChatSocketEvent } from './types.ts'
 
 const CHAT_CHANNEL_PATTERN = /^chatrooms\.(\d+)\.v2$/
@@ -327,8 +328,4 @@ function isId(value: unknown): value is string | number {
     (typeof value === 'string' && value.length > 0) ||
     (typeof value === 'number' && Number.isFinite(value))
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

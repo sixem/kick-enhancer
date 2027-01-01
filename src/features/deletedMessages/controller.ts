@@ -1,3 +1,4 @@
+import { isRecord } from '../../validation.ts'
 import {
   CHATROOM_SELECTOR,
   MESSAGES_SELECTOR,
@@ -475,8 +476,4 @@ function removeRestoredMessages(root: ParentNode | null) {
   for (const element of root?.querySelectorAll(`.${RESTORED_CLASS}`) ?? []) {
     element.remove()
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

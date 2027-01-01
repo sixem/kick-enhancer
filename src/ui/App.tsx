@@ -8,7 +8,7 @@ import {
   openDownloadCenter,
   useDownloadActivity,
 } from '../features/clipDownloads'
-import { type Dispose } from '../lifecycle'
+import { singleInstance } from '../lifecycle'
 import { DownloadIcon, LoadingSpinnerIcon } from '../icons'
 import { SettingsModal } from '../settings/SettingsModal'
 import { useSettings } from '../settings/useSettings'
@@ -106,7 +106,6 @@ export function App() {
 const HOST_ID = 'kick-enhancer-top-nav'
 const STYLE_ID = 'kick-enhancer-styles'
 let mountedHost: HTMLElement | null = null
-let stopActiveFeature: Dispose | undefined
 
 function installStyles() {
   installSharedUiStyles()
@@ -148,8 +147,7 @@ function mountButton(actions: HTMLElement | null) {
   render(<App />, host)
 }
 
-export function startTopNavButton(): Dispose {
-  stopActiveFeature?.()
+export const startTopNavButton = singleInstance(() => {
   installStyles()
   let waitingForActions = false
   function reconcile() {
@@ -194,11 +192,7 @@ export function startTopNavButton(): Dispose {
     },
   )
 
-  const stop = () => {
-    if (stopped) {
-      return
-    }
-
+  return () => {
     stopped = true
     window.removeEventListener('resize', scheduleMount)
     window.removeEventListener('load', scheduleMount)
@@ -214,12 +208,5 @@ export function startTopNavButton(): Dispose {
 
     mountedHost = null
     document.getElementById(STYLE_ID)?.remove()
-
-    if (stopActiveFeature === stop) {
-      stopActiveFeature = undefined
-    }
   }
-
-  stopActiveFeature = stop
-  return stop
-}
+})

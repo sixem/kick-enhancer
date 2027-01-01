@@ -5,9 +5,13 @@ import { render } from 'preact'
 
 import { observePage } from '../../dom/observePage'
 import { onDocumentElementReady } from '../../dom/onDocumentElementReady'
-import { type Dispose } from '../../lifecycle'
+import { singleInstance, type Dispose } from '../../lifecycle'
 import { createLogger } from '../../logging/logger'
-import { getSettings, observeSetting } from '../../settings/settings'
+import {
+  getSettings,
+  observeSection,
+  observeSetting,
+} from '../../settings/settings'
 import { installSharedUiStyles } from '../../styles/sharedUi'
 import {
   CLIP_CARD_SELECTOR,
@@ -44,7 +48,6 @@ const DIRECT_ACTION_ANCHOR_SELECTOR = `${FOLLOW_SELECTOR}, main [data-testid="li
 const DIRECT_HOST_SELECTOR = '[data-ke-direct-clip-download-host]'
 
 const log = createLogger('clip-downloads')
-let stopActiveIntegration: Dispose | undefined
 
 export function openDownloadCenter() {
   mountDownloadCenter()
@@ -91,18 +94,16 @@ function mountDownloadCenter() {
   render(<DownloadCenter />, host)
 }
 
-export function startClipDownloadActions(
+export const startClipDownloadActions = singleInstance(mountClipDownloadActions)
+
+function mountClipDownloadActions(
   onSelectClip: ClipSelectionHandler = defaultSelectClip,
 ): Dispose {
-  stopActiveIntegration?.()
-
-  const stopLimit = observeSetting(
-    (s) => s.ui.clipLimit,
-    (limit) => downloadManager.configure(limit, getSettings().ui.retryClips),
-  )
-  const stopRetries = observeSetting(
-    (s) => s.ui.retryClips,
-    (enabled) => downloadManager.configure(getSettings().ui.clipLimit, enabled),
+  const stopQueueSettings = observeSection(
+    'ui',
+    ['clipLimit', 'retryClips'],
+    ({ clipLimit, retryClips }) =>
+      downloadManager.configure(clipLimit, retryClips),
   )
   const stopExitWarning = watchDownloadExit(downloadManager)
   let stopActionObserver: Dispose | undefined
@@ -479,14 +480,9 @@ export function startClipDownloadActions(
     },
   )
 
-  const stop = () => {
-    if (stopped) {
-      return
-    }
-
+  return () => {
     stopped = true
-    stopLimit()
-    stopRetries()
+    stopQueueSettings()
     stopExitWarning()
     stopWaitingForDocument()
     disconnectActionObserver()
@@ -500,14 +496,7 @@ export function startClipDownloadActions(
     }
 
     document.getElementById(STYLE_ID)?.remove()
-
-    if (stopActiveIntegration === stop) {
-      stopActiveIntegration = undefined
-    }
   }
-
-  stopActiveIntegration = stop
-  return stop
 }
 
 function nodeTouchesSelector(node: Node, selector: string) {

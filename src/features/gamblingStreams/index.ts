@@ -7,7 +7,7 @@ import { unsafeWindow } from '$'
 
 import { observePage } from '../../dom/observePage'
 import { onDocumentElementReady } from '../../dom/onDocumentElementReady'
-import { type Dispose } from '../../lifecycle'
+import { singleInstance, type Dispose } from '../../lifecycle'
 import { observeSetting } from '../../settings/settings'
 import styles from './gamblingStreams.scss?inline'
 import { FOLLOWED_STREAMS_SELECTOR } from '../shared/following'
@@ -28,7 +28,6 @@ let gamblingStreamsHidden = false
 let featureActive = false
 let captureInitialized = false
 let sidebarScanFrame: number | undefined
-let stopActiveFeature: Dispose | undefined
 const followedGamblingChannels = new FollowedGamblingChannels()
 
 function applyGamblingStreamsVisibility(hidden: boolean) {
@@ -96,9 +95,8 @@ function mutationsTouchGamblingSurfaces(records: readonly MutationRecord[]) {
   return false
 }
 
-export function startGamblingStreamsVisibility(): Dispose {
+export const startGamblingStreamsVisibility = singleInstance(() => {
   initializeGamblingStreamsCapture()
-  stopActiveFeature?.()
   featureActive = true
   let cancelDocumentReady: Dispose | undefined
 
@@ -189,13 +187,7 @@ export function startGamblingStreamsVisibility(): Dispose {
     (settings) => settings.ui.hideGamblingStreams,
     setVisibility,
   )
-  let stopped = false
-  const stop = () => {
-    if (stopped) {
-      return
-    }
-
-    stopped = true
+  return () => {
     featureActive = false
     cancelVisibilityActivation()
     stopDomObserver?.()
@@ -205,15 +197,8 @@ export function startGamblingStreamsVisibility(): Dispose {
     gamblingStreamsHidden = false
     applyGamblingStreamsVisibility(false)
     updateSidebarRows()
-
-    if (stopActiveFeature === stop) {
-      stopActiveFeature = undefined
-    }
   }
-
-  stopActiveFeature = stop
-  return stop
-}
+})
 
 export function initializeGamblingStreamsCapture() {
   if (captureInitialized) {

@@ -3,9 +3,9 @@ import { unsafeWindow } from '$'
 
 import { observePage } from '../../dom/observePage'
 import { onDocumentElementReady } from '../../dom/onDocumentElementReady'
-import { type Dispose } from '../../lifecycle'
+import { singleInstance, type Dispose } from '../../lifecycle'
 import { createLogger } from '../../logging/logger'
-import { getSettings, subscribeSettings } from '../../settings/settings'
+import { getSettings, observeSection } from '../../settings/settings'
 import { applyStyleToggle } from '../shared/styleToggle'
 import { ViewerCountAcquisition } from './acquisition/acquisition'
 import { readCapturedKickApiMessage } from '../../integrations/kick/apiCapture'
@@ -63,8 +63,6 @@ let renderTimer: number | undefined
 let sidebarHoverTarget: SidebarHoverTarget | undefined
 let desktopLayout: MediaQueryList | undefined
 let streamUptimeEnabled = false
-let stopActiveFeature: Dispose | undefined
-let stopWatchingSettings: Dispose | undefined
 let uptimeRefreshTimer: number | undefined
 
 export function initializeViewerCountCapture() {
@@ -77,48 +75,26 @@ export function initializeViewerCountCapture() {
   installViewerCountCaptureBridge()
 }
 
-export function startViewerEnhancements(): Dispose {
-  stopActiveFeature?.()
-  let previous = getSettings().ui
-  setFeaturesEnabled(previous.showHiddenViewerCounts, previous.showStreamUptime)
-
-  stopWatchingSettings = subscribeSettings(({ ui }) => {
-    const last = previous
-    previous = ui
-    if (
-      ui.showHiddenViewerCounts === last.showHiddenViewerCounts &&
-      ui.showStreamUptime === last.showStreamUptime &&
-      ui.hideFollowingRecommendations === last.hideFollowingRecommendations &&
-      ui.hideGamblingStreams === last.hideGamblingStreams &&
-      ui.hideRecommendedChannels === last.hideRecommendedChannels
-    ) {
-      return
-    }
-
-    setFeaturesEnabled(ui.showHiddenViewerCounts, ui.showStreamUptime)
-  })
-  let stopped = false
-  const stop = () => {
-    if (stopped) {
-      return
-    }
-
-    stopped = true
-    stopWatchingSettings?.()
-    stopWatchingSettings = undefined
+export const startViewerEnhancements = singleInstance(() => {
+  const stopWatchingSettings = observeSection(
+    'ui',
+    [
+      'showHiddenViewerCounts',
+      'showStreamUptime',
+      'hideFollowingRecommendations',
+      'hideGamblingStreams',
+      'hideRecommendedChannels',
+    ],
+    (ui) => setFeaturesEnabled(ui.showHiddenViewerCounts, ui.showStreamUptime),
+  )
+  return () => {
+    stopWatchingSettings()
     featureEnabled = false
     streamUptimeEnabled = false
     cancelFeatureActivation()
     deactivateFeatureDom()
-
-    if (stopActiveFeature === stop) {
-      stopActiveFeature = undefined
-    }
   }
-
-  stopActiveFeature = stop
-  return stop
-}
+})
 
 function setFeaturesEnabled(
   showHiddenViewerCounts: boolean,

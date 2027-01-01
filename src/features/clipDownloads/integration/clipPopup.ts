@@ -1,3 +1,4 @@
+import { isRecord } from '../../../validation.ts'
 import { CHATROOM_SELECTOR, MESSAGES_ID } from '../../../dom/kickSelectors.ts'
 import { readPageValue } from '../../../extension/bridge.ts'
 import { observeOutsideSubtrees } from '../../../dom/observeOutsideSubtrees.ts'
@@ -74,10 +75,6 @@ export function readPopupClipId(popup: HTMLElement) {
     const id = player.clipId
     return typeof id === 'string' && isValidClipId(id) ? id : undefined
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function findToolbar(popup: HTMLElement) {

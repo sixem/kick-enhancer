@@ -3,7 +3,13 @@ import { watchCards } from './cards'
 import { whilePageActive } from '../../dom/pageActivity'
 import { observeSetting } from '../../settings/settings'
 import type { Dispose } from '../../lifecycle'
-import { readHistory, trackPlayback, type Position } from './history'
+import {
+  canResume,
+  HISTORY_LIMIT,
+  readHistory,
+  trackPlayback,
+  type Position,
+} from './history'
 
 import { createLogger } from '../../logging/logger'
 
@@ -29,8 +35,8 @@ export function startVodHistory() {
       )
         return
       const other = entries.filter((p) => p.id !== position.id)
-      if (position.time < position.duration - 15) other.unshift(position)
-      await GM.setValue(key, JSON.stringify(other.slice(0, 200)))
+      if (canResume(position.time, position.duration)) other.unshift(position)
+      await GM.setValue(key, JSON.stringify(other.slice(0, HISTORY_LIMIT)))
     }
     chain = chain
       .then(() =>
@@ -64,9 +70,9 @@ export function startVodHistory() {
           (id) => entries.get(id),
           (position) => {
             entries.delete(position.id)
-            if (position.time < position.duration - 15)
+            if (canResume(position.time, position.duration))
               entries.set(position.id, position)
-            if (entries.size > 200) {
+            if (entries.size > HISTORY_LIMIT) {
               const oldest = [...entries.values()].reduce((a, b) =>
                 a.updated < b.updated ? a : b,
               )

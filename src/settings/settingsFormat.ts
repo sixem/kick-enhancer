@@ -1,3 +1,4 @@
+import { isRecord } from '../validation.ts'
 import { selectedChannels } from '../features/liveAlerts/model.ts'
 
 function text(value: unknown) {
@@ -342,8 +343,4 @@ function matchesCanonicalValue(value: unknown, expected: unknown): boolean {
         matchesCanonicalValue(value[key], expected[key]),
     )
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

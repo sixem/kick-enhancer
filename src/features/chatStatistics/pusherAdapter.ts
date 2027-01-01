@@ -1,3 +1,4 @@
+import { isObject } from '../../validation.ts'
 import { type ChatSocketEvent, type WebSocketTapEvent } from './types.ts'
 
 export function decodePusherEvent(
@@ -38,7 +39,7 @@ export function decodePusherEvent(
     (eventName === 'pusher:subscribe' || eventName === 'pusher:unsubscribe')
   ) {
     const data = decodeData(envelope.data)
-    const channelName = isRecord(data) ? data.channel : undefined
+    const channelName = isObject(data) ? data.channel : undefined
 
     if (typeof channelName !== 'string') {
       return null
@@ -101,12 +102,8 @@ function decodeData(value: unknown) {
 function parseRecord(value: string): Record<string, unknown> | null {
   try {
     const parsed = JSON.parse(value) as unknown
-    return isRecord(parsed) ? parsed : null
+    return isObject(parsed) ? parsed : null
   } catch {
     return null
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
 }

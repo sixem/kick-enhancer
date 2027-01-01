@@ -1,3 +1,4 @@
+import { isObject } from '../../validation.ts'
 import {
   SIDEBAR_SELECTOR,
   FOLLOWING_LINK_SELECTOR,
@@ -16,7 +17,7 @@ export class FollowedGamblingChannels {
   readonly #channelSlugsByPage = new Map<string, ReadonlySet<string>>()
 
   update(payload: unknown, pageKey = '') {
-    if (!isRecord(payload) || !Array.isArray(payload.channels)) {
+    if (!isObject(payload) || !Array.isArray(payload.channels)) {
       return false
     }
 
@@ -25,7 +26,7 @@ export class FollowedGamblingChannels {
     const seenChannelSlugs = new Set<string>()
 
     for (const value of payload.channels) {
-      if (!isRecord(value)) {
+      if (!isObject(value)) {
         continue
       }
 
@@ -205,8 +206,4 @@ function setsEqual(left: ReadonlySet<string>, right: ReadonlySet<string>) {
   }
 
   return true
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
 }

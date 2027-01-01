@@ -1,29 +1,28 @@
 import { CHATROOM_SELECTOR, MESSAGES_SELECTOR } from '../../dom/kickSelectors'
 import { whilePageActive } from '../../dom/pageActivity'
-import { getSettings, observeSetting } from '../../settings/settings'
-import { observeChatStatisticsDom } from '../chatStatistics/domObservation'
+import { observeSection } from '../../settings/settings'
+import { observeChatDom } from '../shared/observeChat'
 import { isVisibleLiveChat } from '../shared/liveChat'
 import { compileFilters, watchRows } from './rules'
 import type { Dispose } from '../../lifecycle'
 
 export function startChatFilters() {
   let dispose: Dispose | undefined
-  const stop = observeSetting(
-    ({ chat: c }) =>
-      JSON.stringify([
-        c.highlightWords,
-        c.muteWords,
-        c.mentionName,
-        c.wholeWords,
-        c.matchCase,
-        c.matchAuthors,
-        c.highlightColor,
-        c.mentionColor,
-      ]),
-    () => {
+  const stop = observeSection(
+    'chat',
+    [
+      'highlightWords',
+      'muteWords',
+      'mentionName',
+      'wholeWords',
+      'matchCase',
+      'matchAuthors',
+      'highlightColor',
+      'mentionColor',
+    ],
+    (chat) => {
       dispose?.()
       dispose = undefined
-      const chat = getSettings().chat
       const match = compileFilters(chat)
       if (!match) return
       dispose = whilePageActive(() => {
@@ -50,7 +49,7 @@ export function startChatFilters() {
               ? watchRows(root, match, chat.matchAuthors)
               : undefined
         }
-        const unwatch = observeChatStatisticsDom(bind)
+        const unwatch = observeChatDom(bind)
         bind()
         return () => {
           unwatch()

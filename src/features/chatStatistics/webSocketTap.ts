@@ -1,3 +1,4 @@
+import { isRecord } from '../../validation.ts'
 import { readPageValue } from '../../extension/bridge.ts'
 import { type Dispose } from '../../lifecycle.ts'
 import { type WebSocketTapEvent } from './types.ts'
@@ -231,10 +232,6 @@ function isExpectedMessageSource(
   messageHost: WebSocketMessageHost,
 ) {
   return source === host || source === messageHost
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isSocketId(value: unknown): value is number {

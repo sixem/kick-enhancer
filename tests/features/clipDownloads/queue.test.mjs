@@ -36,6 +36,12 @@ test('respects concurrency, queue priority and reducing limits during transfers'
   const ids = await enqueue(m, 4)
   assert.equal(runs.length, 2)
   m.moveQueued(ids[3], -1)
+  assert.deepEqual(
+    m.getSnapshot().jobs.map((j) => j.id),
+    [ids[0], ids[1], ids[3], ids[2]],
+  )
+  assert.equal(job(m, ids[2]).canMoveDown, false)
+  assert.equal(job(m, ids[3]).canMoveDown, true)
   assert.equal(job(m, ids[3]).queuePosition, 1)
   m.configure(1, true)
   runs[0].resolve()

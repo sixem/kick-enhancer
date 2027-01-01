@@ -1,3 +1,4 @@
+import { isRecord } from '../../validation.ts'
 import { classifyKickApiEndpoint, type KickApiEndpoint } from './endpoints.ts'
 
 export type CapturedKickApiMessage = Readonly<{
@@ -41,10 +42,6 @@ export function isCapturedKickApiMessage(
     Number.isFinite(value.timestamp) &&
     'payload' in value
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export type ApiCaptureEvent = Pick<

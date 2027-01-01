@@ -230,22 +230,18 @@ export function createDownloadManager(
   }
 
   function rebuildPublishedViews() {
-    const queuePositions = new Map<string, number>()
     let progress: DownloadActivitySummary['progress']
     let activeCount = 0
     let attention = false
     let error = false
     let queuedCount = 0
 
-    for (let index = 0; index < mediaQueue.length; index += 1) {
-      const jobId = mediaQueue[index]
-
-      if (jobId) {
-        queuePositions.set(jobId, index + 1)
-      }
-    }
-
-    const snapshotJobs = [...jobs.values()].map((job) => {
+    // Fill only queued slots in priority order, keeping active and finished rows in place.
+    const snapshotJobs = Array.from(jobs.values(), (entry) => {
+      const job =
+        entry.status === 'queued'
+          ? (jobs.get(mediaQueue[queuedCount]) ?? entry)
+          : entry
       if (ACTIVE_STATUSES.has(job.status)) {
         activeCount += 1
       }
@@ -278,8 +274,7 @@ export function createDownloadManager(
       return {
         ...job,
         canMoveDown: job.status === 'queued' && job.id !== mediaQueue.at(-1),
-        queuePosition:
-          job.status === 'queued' ? queuePositions.get(job.id) : undefined,
+        queuePosition: job.status === 'queued' ? queuedCount : undefined,
       }
     })
     const nextActivitySummary: DownloadActivitySummary = {

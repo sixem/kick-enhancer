@@ -1,3 +1,4 @@
+import { isRecord } from '../../validation.ts'
 import { type ChatSocketEvent, type WebSocketFrameDirection } from './types.ts'
 
 const SAMPLE_TIMEOUT_MS = 15_000
@@ -78,8 +79,4 @@ export class CentrifugoRttTracker {
     if (!Number.isFinite(rttMs) || rttMs < 0) return null
     return { observedAt, socketId, rttMs, type: 'rttSample' }
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
