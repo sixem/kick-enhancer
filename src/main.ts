@@ -15,6 +15,7 @@ import {
   startGamblingStreamsVisibility,
 } from './features/gamblingStreams'
 import { startHomepageCarouselVisibility } from './features/homepageCarousel'
+import { startPlayerMemory } from './features/playerMemory'
 import { startRecommendedChannelsVisibility } from './features/recommendedChannels'
 import { startSidebarStateMemory } from './features/sidebarState'
 import {
@@ -23,7 +24,11 @@ import {
 } from './features/viewerCounts'
 import { composeDisposers, type Dispose } from './lifecycle'
 import { createLogger } from './logging/logger'
-import { initializeSettings } from './settings/settings'
+import {
+  getSettings,
+  initializeSettings,
+  updateSettings,
+} from './settings/settings'
 import { startTopNavButton } from './ui/App'
 
 const log = createLogger('app')
@@ -56,6 +61,14 @@ async function start() {
     startHomepageCarouselVisibility(),
     startRecommendedChannelsVisibility(),
     startSidebarStateMemory(),
+    startPlayerMemory(
+      () => getSettings().player,
+      (changes) =>
+        void updateSettings((settings) => ({
+          ...settings,
+          player: { ...settings.player, ...changes },
+        })),
+    ),
     startTopNavButton(),
   )
 

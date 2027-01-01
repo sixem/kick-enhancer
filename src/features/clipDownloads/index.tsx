@@ -1,7 +1,7 @@
 import { unsafeWindow } from '$'
 import { render } from 'preact'
 
-import { observeOutsideSubtrees } from '../../dom/observeOutsideSubtrees'
+import { observePage } from '../../dom/observePage'
 import { onDocumentElementReady } from '../../dom/onDocumentElementReady'
 import { type Dispose } from '../../lifecycle'
 import { createLogger } from '../../logging/logger'
@@ -419,10 +419,9 @@ export function startClipDownloadActions(
     lastUrl = window.location.href
     reconcileExistingActions()
     breakpoint.addEventListener('change', reconcileDirectClipAction)
-    stopActionObserver = observeOutsideSubtrees(
+    stopActionObserver = observePage(
       document.documentElement,
-      ['channel-chatroom'],
-      { attributeFilter: ['href', 'src'], attributes: true, childList: true },
+      { attributeFilter: ['href', 'src'] },
       handleMutations,
     )
   }

@@ -7,6 +7,8 @@ import {
   formatFetchingStatus,
   formatPhase,
   formatRemainingTime,
+  formatRangeError,
+  formatSavedRange,
   formatStatus,
 } from '../../../src/features/clipDownloads/ui/downloadFormatting.ts'
 
@@ -42,4 +44,18 @@ test('formats active transfer progress from a stable sample', () => {
     ),
     'Segment 2/4: 1.0 KiB/s - 2s remaining',
   )
+})
+
+test('formats saved times consistently for seconds and partial ranges', () => {
+  assert.equal(formatSavedRange('', ''), 'Full VOD')
+  assert.equal(formatSavedRange('10', '5:20'), '0:00:10 – 0:05:20')
+  assert.equal(formatSavedRange('', '1:05:45'), '0:00:00 – 1:05:45')
+  assert.equal(formatSavedRange('3660', ''), '1:01:00 – end')
+  assert.equal(formatSavedRange('1::1', '20'), 'Invalid range')
+})
+
+test('explains invalid times, swapped endpoints and limits separately', () => {
+  assert.match(formatRangeError('3:99', '', 245), /h:mm:ss/)
+  assert.match(formatRangeError('0:37', '0:36', 245), /after start/)
+  assert.match(formatRangeError('', '300', 245), /0:04:05/)
 })

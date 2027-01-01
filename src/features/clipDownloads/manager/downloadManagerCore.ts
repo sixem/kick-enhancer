@@ -1,6 +1,7 @@
 import {
   createDefaultBasename,
   createMp4Filename,
+  withRange,
   sanitizeBasename,
 } from './filename.ts'
 import {
@@ -109,6 +110,7 @@ type JobRuntime = {
   abortController?: AbortController
   // Invalidates callbacks belonging to a cancelled or retried attempt.
   generation: number
+  customBasename?: boolean
   downloadRequested?: boolean
   plan?: MediaPlan
   destination?: DiskDestination
@@ -269,7 +271,23 @@ export function createDownloadManager(
     return inspect(clipId, pageUrl, false)
   }
 
-  function inspectVod(id: string, pageUrl: string) {
+  function inspectVod(id: string, pageUrl: string, refreshRecovery = false) {
+    if (refreshRecovery) {
+      // Another tab may have populated the cache since this form opened.
+      const existing = [...jobs.values()].find(
+        (job) => job.isVod && job.clipId === id && job.status === 'ready',
+      )
+      if (existing) {
+        const runtime = getRuntime(existing.id)
+        runtime.plan = undefined
+        existing.phase = 'inspecting'
+        existing.status = 'inspecting'
+        inspectionQueue.push(existing.id)
+        publish()
+        drainInspectionQueue()
+        return existing.id
+      }
+    }
     return inspect(id, pageUrl, true)
   }
 
@@ -397,8 +415,7 @@ export function createDownloadManager(
         job.status = 'ready'
         job.error = {
           code: displayError.code,
-          message:
-            'Could not load that quality. The previous selection is still available.',
+          message: 'Quality unavailable. Kept the previous selection.',
         }
         publish()
         return
@@ -435,6 +452,7 @@ export function createDownloadManager(
     job.basename = basename
     job.category = metadata.category
     job.channel = metadata.channel
+    job.title = metadata.title
     job.creator = metadata.creator
     job.error = undefined
     job.filename = createMp4Filename(basename, job.clipId)
@@ -464,7 +482,6 @@ export function createDownloadManager(
     job.publishedAt = metadata.publishedAt
     job.status = 'ready'
     job.thumbnailUrl = metadata.thumbnailUrl
-    job.title = metadata.title
     job.viewCount = metadata.viewCount
     job.acknowledged = false
   }
@@ -476,6 +493,7 @@ export function createDownloadManager(
       return
     }
 
+    getRuntime(jobId).customBasename = true
     job.basename = value
     job.filename = createMp4Filename(value, job.clipId)
     publish()
@@ -485,6 +503,14 @@ export function createDownloadManager(
     if (!job.vod || plan.kind !== 'hls-ts' || !plan.vod) return
     const { from, to } = job.vod
     const range = selectVodRange(plan, from, to)
+    if (!getRuntime(job.id).customBasename) {
+      const basename = createDefaultBasename(job)
+      job.basename =
+        range && (from.trim() || to.trim())
+          ? withRange(basename, range.start, range.end)
+          : basename
+      job.filename = createMp4Filename(job.basename, job.clipId)
+    }
     const duration = range?.duration ?? plan.duration
     const count = range ? range.last - range.first : plan.segments.length
     const estimatedBytes = Math.ceil(
@@ -554,8 +580,7 @@ export function createDownloadManager(
       job.status = 'ready'
       job.error = {
         code: 'file-write',
-        message:
-          'Could not discard progress. Close other downloads of this VOD and try again.',
+        message: 'Could not discard progress. Check other tabs for this VOD.',
       }
       publish()
       return

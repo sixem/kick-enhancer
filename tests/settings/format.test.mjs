@@ -80,7 +80,7 @@ test('imports older settings and defaults newer values', () => {
   assert.equal(result.settings.chat.showChatStatistics, true)
   assert.equal(result.settings.chat.showDeletedMessages, false)
   assert.equal(result.settings.chat.deletedMessageCacheSize, 250)
-  assert.equal(result.settings.version, 8)
+  assert.equal(result.settings.version, 9)
 })
 
 test('bounds and steps the deleted-message cache size', () => {
@@ -109,7 +109,7 @@ test('normalizes invalid values and ignores unknown settings', () => {
   assert.equal(result.compatibilityWarning, true)
   assert.equal(result.settings.chat.fontFamily, null)
   assert.equal(result.settings.chat.fontSize, 24)
-  assert.equal(result.settings.version, 8)
+  assert.equal(result.settings.version, 9)
 })
 
 test('rejects malformed and unrelated JSON', () => {

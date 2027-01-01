@@ -355,7 +355,7 @@
       padding-block: 0.5rem;
     }
   }
-  .ke-download-detail__summary {
+  .ke-download-detail__summary:where(:not(.has-no-thumbnail)) {
     grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
   }
   .ke-download-ready {
@@ -373,6 +373,21 @@
   gap: 0.6rem 1rem;
   input {
     font-variant-numeric: tabular-nums;
+  }
+}
+.ke-vod-time {
+  position: relative;
+  min-width: 0;
+
+  > .ke-button {
+    position: absolute;
+    inset: -0.2rem 0 auto auto;
+    min-height: 0;
+    height: auto;
+    padding: 0.15rem 0.25rem;
+    color: tokens.$accent;
+    font-size: 0.75rem;
+    background: transparent;
   }
 }
 .ke-vod-options {
@@ -405,10 +420,9 @@
 }
 
 .ke-download-message {
-  display: flex;
-  align-items: center;
+  min-width: 0;
   margin: 0;
-  gap: 0.55rem;
+  overflow-wrap: anywhere;
   color: tokens.$text-muted;
   font-size: 0.8rem;
   line-height: 1.5;
@@ -551,8 +565,49 @@
   }
 }
 
+@media (max-width: 22rem) {
+  .ke-vod-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ke-icon--spinner {
     animation: none;
+  }
+}
+
+.ke-recovery-discard {
+  min-width: 5.5rem;
+}
+
+.ke-recovery {
+  display: grid;
+  gap: 1rem;
+  font-size: 0.875rem;
+  > header,
+  > article {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  > article {
+    border-top: 1px solid tokens.$border;
+    padding-top: 1rem;
+  }
+  &__item {
+    display: grid;
+    flex: 1 1 22rem;
+    gap: 0.35rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+
+    span {
+      color: tokens.$text-muted;
+      font-size: 0.8rem;
+    }
   }
 }

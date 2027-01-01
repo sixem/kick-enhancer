@@ -192,12 +192,28 @@ export class DeletedMessagesController {
   }
 
   #observeChatroom() {
-    if (this.#chatroom) {
+    if (!this.#chatroom) return
+    if (!this.#surface) {
       this.#observer?.observe(this.#chatroom, {
-        characterData: true,
         childList: true,
         subtree: true,
       })
+      return
+    }
+    this.#observer?.observe(this.#surface, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+    })
+    // Detect replacement of the list or any wrapper without following
+    // text changes in the input, chat toolbar or statistics widgets.
+    for (
+      let parent = this.#surface.parentElement;
+      parent;
+      parent = parent.parentElement
+    ) {
+      this.#observer?.observe(parent, { childList: true })
+      if (parent === this.#chatroom) break
     }
   }
 

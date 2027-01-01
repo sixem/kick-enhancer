@@ -165,6 +165,7 @@ export function DiagnosticsTab({ active, onShowMessage }: DiagnosticsTabProps) {
   )
   const [checks, setChecks] = useState<readonly EndpointCheckResult[]>([])
   const [checksRunning, setChecksRunning] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [observations, setObservations] = useState<
     readonly EndpointObservation[]
   >(() => (active ? getViewerEndpointObservations() : EMPTY_OBSERVATIONS))
@@ -266,29 +267,22 @@ export function DiagnosticsTab({ active, onShowMessage }: DiagnosticsTabProps) {
     }
   }
 
+  useEffect(() => {
+    if (!copied) return
+    const timeout = window.setTimeout(() => setCopied(false), 1800)
+    return () => window.clearTimeout(timeout)
+  }, [copied])
+
   const copyLogs = async () => {
-    if (filteredLogs.length === 0) {
-      onShowMessage(
-        'No logs to copy',
-        'No visible log entries match the current filters.',
-      )
-      return
-    }
-
+    if (!filteredLogs.length) return
     const text = filteredLogs.map(formatLogEntry).reverse().join('\n')
-
     try {
       await navigator.clipboard.writeText(text)
-      onShowMessage(
-        'Session log copied',
-        `Copied ${filteredLogs.length} log ${
-          filteredLogs.length === 1 ? 'entry' : 'entries'
-        } to the clipboard.`,
-      )
+      setCopied(true)
     } catch {
       onShowMessage(
         'Could not copy session log',
-        'Could not access the clipboard. Check your browser permissions and try again.',
+        'Check clipboard permissions.',
       )
     }
   }
@@ -308,8 +302,7 @@ export function DiagnosticsTab({ active, onShowMessage }: DiagnosticsTabProps) {
               Endpoint health
             </h3>
             <p className="ke-diagnostics__description">
-              Run the same channel and viewer requests used by stream
-              enhancements. Checks only run when requested.
+              On-demand checks for channel data and viewer counts.
             </p>
           </div>
         </div>
@@ -344,9 +337,7 @@ export function DiagnosticsTab({ active, onShowMessage }: DiagnosticsTabProps) {
           ariaLive="polite"
           className="ke-diagnostics__check-list"
           columns={CHECK_COLUMNS}
-          emptyContent={
-            checksRunning ? 'Contacting KICK…' : 'Run checks to test endpoints.'
-          }
+          emptyContent={checksRunning ? 'Contacting KICK…' : 'No results yet.'}
           getItemKey={(result) => result.endpoint}
           heightMode="content"
           items={checks}
@@ -366,8 +357,7 @@ export function DiagnosticsTab({ active, onShowMessage }: DiagnosticsTabProps) {
               Observed responses
             </h3>
             <p className="ke-diagnostics__description">
-              Passive summaries from KICK responses already used by the page or
-              Enhancer. No response bodies are retained.
+              Live request summaries. Response bodies aren’t stored.
             </p>
           </div>
         </div>
@@ -393,8 +383,7 @@ export function DiagnosticsTab({ active, onShowMessage }: DiagnosticsTabProps) {
               Session log
             </h3>
             <p className="ke-diagnostics__description">
-              Latest 250 entries from this page load. Sensitive fields and URL
-              queries are redacted when displayed or copied.
+              Last 250 entries. Sensitive fields and URL queries are redacted.
             </p>
           </div>
         </div>
@@ -412,9 +401,16 @@ export function DiagnosticsTab({ active, onShowMessage }: DiagnosticsTabProps) {
             value={logScope}
           />
           <div className="ke-diagnostics__actions">
-            <Button onClick={() => void copyLogs()}>Copy</Button>
+            <Button
+              aria-live="polite"
+              disabled={!filteredLogs.length}
+              onClick={() => void copyLogs()}
+            >
+              {copied ? 'Copied' : 'Copy'}
+            </Button>
             <Button
               onClick={() => {
+                setCopied(false)
                 clearLogHistory()
                 setLogScope('all')
               }}

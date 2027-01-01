@@ -427,3 +427,19 @@ test('requests exclusive access and recognizes file errors from another realm', 
   assert.equal(mode, 'exclusive')
   await assert.rejects(open('QuotaExceededError'), /storage is full/)
 })
+
+test('snaps suggested timestamps to the saved segment range until a filename is edited', async () => {
+  const manager = managerWith()
+  const id = await ready(manager)
+  const initial = job(manager, id).filename
+  manager.updateVod(id, { from: '11', to: '19' })
+  assert.equal(
+    job(manager, id).filename,
+    'sample - Example [0-00-10_0-00-20].mp4',
+  )
+  manager.updateVod(id, { from: '', to: '' })
+  assert.equal(job(manager, id).filename, initial)
+  manager.updateBasename(id, 'Custom')
+  manager.updateVod(id, { from: '11', to: '19' })
+  assert.equal(job(manager, id).filename, 'Custom.mp4')
+})

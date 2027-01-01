@@ -15,3 +15,18 @@ export function getVodFromHref(href: string) {
     return
   }
 }
+
+export function formatTimestamp(duration: number) {
+  const seconds = Math.round(duration)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${Math.floor(seconds / 3600)}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`
+}
+
+export function parseVodTime(text: string, fallback: number) {
+  if (!text.trim()) return fallback
+  if (!/^(?:\d{1,3}:)?[0-5]?\d:[0-5]\d$|^\d{1,6}$/.test(text.trim())) return NaN
+  return text
+    .trim()
+    .split(':')
+    .reduce((total, n) => total * 60 + Number(n), 0)
+}

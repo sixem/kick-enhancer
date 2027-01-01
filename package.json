@@ -1,6 +1,6 @@
 {
   "name": "kick-enhancer",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "Enhances KICK with viewer counts, stream uptime, content controls, and MP4 downloads for clips and VODs.",
   "homepage": "https://github.com/sixem/kick-enhancer#readme",

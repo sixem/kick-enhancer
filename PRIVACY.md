@@ -1,6 +1,6 @@
 # KICK Enhancer privacy policy
 
-This policy covers the KICK Enhancer browser extension, version 0.1.6.
+This policy covers the KICK Enhancer browser extension, version 0.1.7.
 
 ## What the extension uses
 
@@ -16,9 +16,9 @@ When you select a clip, the extension requests clip details and media from KICK.
 
 For VOD downloads, the extension requests the public replay page, playlists and selected video segments from KICK without sending account credentials. It processes video locally and writes the MP4 to the file you choose. When direct saving is unavailable, the extension uses temporary storage on the kick.com origin and hands the completed file to the browser for download. Scripts on that origin may be able to access the temporary video. The extension schedules removal after 30 minutes and checks for leftover files older than a day on the next temporary download. Clearing KICK site data also removes these temporary files.
 
-When **Resume after reload** is enabled, the extension also saves completed VOD segments, the replay ID, quality, time range, progress and integrity checks in temporary storage on kick.com. Scripts on that site may be able to access this data. It does not store your chosen file name, path or file handle for recovery. It clears saved segments on completion, cancellation or **Discard progress** and checks for interrupted downloads older than 24 hours the next time you open a VOD download. Clearing KICK site data also removes recovery data.
+When **Resume after reload** is enabled, the extension also saves completed VOD segments, the replay ID, channel, title, quality, time range, progress, byte count and integrity checks in temporary storage on kick.com. Scripts on that site may be able to access this data. It does not store your chosen file name, path or file handle for recovery. It clears saved segments on completion, cancellation or **Discard progress** and checks for interrupted downloads older than 24 hours the next time you open a VOD download or the Recovery tab. Clearing KICK site data also removes recovery data.
 
-The extension saves preferences in local extension storage. You can change them in K+ or reset them to defaults. The chat cache is limited by your settings. Turning off deleted-message display clears that cache. Chat statistics, clip jobs and diagnostic information are held in memory and cleared when the page is unloaded.
+The extension saves preferences in local extension storage, including your global player volume, playback speed, quality and theater mode. KICK tabs use a local change notification to reload preferences from storage. The notification contains no preference values. You can change them in K+ or reset them to defaults. The chat cache is limited by your settings. Turning off deleted-message display clears that cache. Chat statistics, clip jobs and diagnostic information are held in memory and cleared when the page is unloaded.
 
 Downloaded videos and exported settings remain on your device until you delete them. Removing the extension does not delete these files.
 

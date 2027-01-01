@@ -72,8 +72,7 @@ export function AboutTab({ onImportError, onImportRequest }: AboutTabProps) {
         <p className="ke-about__version">Version {packageMetadata.version}</p>
       </div>
       <p className="ke-about__description">
-        KICK Enhancer makes KICK cleaner and puts useful viewing information
-        back in sight.
+        Settings sync across KICK tabs in this browser.
       </p>
       <div className="ke-about__actions">
         <Button onClick={() => fileInputRef.current?.click()}>

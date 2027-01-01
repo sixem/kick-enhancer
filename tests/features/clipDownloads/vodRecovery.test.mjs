@@ -4,6 +4,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createDownloadManager } from '../../../src/features/clipDownloads/manager/downloadManagerCore.ts'
 import {
   inspectRecovery,
+  listRecoveries,
+  discardRecovery,
   withVodRecovery,
   rangeSignature,
 } from '../../../src/features/clipDownloads/manager/vodRecovery.ts'
@@ -64,6 +66,10 @@ function fileSystem(t, quota = 1e9) {
   const folders = new Map()
   const fs = {
     files,
+    async *keys() {
+      for (const key of folders.keys()) yield key
+      for (const key of files.keys()) yield key
+    },
     failWrites: false,
     async getDirectoryHandle(name, { create } = {}) {
       if (create) folders.set(name, fs)
@@ -285,6 +291,7 @@ test('a second tab cannot clear a running cache, and explicit cancellation relea
   )
   await started.promise
   assert.equal(await inspectRecovery(pageUrl), undefined)
+  assert.deepEqual(await listRecoveries(new AbortController().signal), [])
   assert.ok(fs.files.has('progress.json'))
   controller.abort()
   gate.resolve()
@@ -380,4 +387,50 @@ test('can finish an interrupted download made with the original content-only che
   await next.wait('completed')
   assert.deepEqual(next.calls, [3])
   assert.deepEqual(next.output, [0, 1, 2, 3])
+})
+
+test('lists recovered ranges with their size and expiry, skips stale discard and allows explicit removal', async (t) => {
+  const fs = fileSystem(t)
+  await interrupt()
+  const list = () => listRecoveries(new AbortController().signal)
+  const [entry] = await list()
+  assert.equal(entry.pageUrl, pageUrl)
+  assert.equal(entry.saved.completed, 2)
+  assert.equal(entry.saved.total, 3)
+  assert.equal(
+    entry.bytes,
+    [...fs.files.values()].reduce((n, f) => n + f.size, 0),
+  )
+  assert.equal(
+    entry.expiresAt,
+    fs.files.get('progress.json').lastModified + 86400000,
+  )
+  assert.equal(
+    await discardRecovery(pageUrl, { ...entry.saved, expiresAt: 1 }),
+    false,
+  )
+  assert.equal(await discardRecovery(pageUrl, entry.saved), true)
+  assert.deepEqual(await list(), [])
+})
+
+test('legacy recovery size uses file metadata and invalid channels never become links', async (t) => {
+  const fs = fileSystem(t)
+  await interrupt()
+  const data = JSON.parse(await fs.files.get('progress.json').text())
+  delete data.segmentBytes
+  data.channel = '../wrong'
+  fs.files.set(
+    'progress.json',
+    new File([JSON.stringify(data)], 'progress.json'),
+  )
+  const [entry] = await listRecoveries(new AbortController().signal)
+  assert.equal(entry.pageUrl, undefined)
+  assert.equal(
+    entry.bytes,
+    [...fs.files.values()].reduce((n, f) => n + f.size, 0),
+  )
+  assert.equal(
+    await discardRecovery(`/vod/videos/${entry.id}`, entry.saved),
+    true,
+  )
 })

@@ -1,5 +1,5 @@
 import { ClipDownloadError } from '../errors.ts'
-import { getVodFromHref } from '../vodPage.ts'
+import { getVodFromHref, parseVodTime } from '../vodPage.ts'
 import type {
   ClipInspection,
   HlsTsPlan,
@@ -265,20 +265,11 @@ export function fetchVodSegment(
   return fetchBytes(url, buffer.byteLength, signal, request, buffer)
 }
 
-function parseTime(text: string, fallback: number) {
-  if (!text.trim()) return fallback
-  if (!/^(?:\d{1,3}:)?[0-5]?\d:[0-5]\d$|^\d{1,6}$/.test(text.trim())) return NaN
-  return text
-    .trim()
-    .split(':')
-    .reduce((total, n) => total * 60 + Number(n), 0)
-}
-
 // Take entire overlapping segments so a range always starts at a decodable
 // boundary and the audio stays aligned. The UI previews the snapped range.
 export function selectVodRange(plan: HlsTsPlan, from: string, to: string) {
-  const start = parseTime(from, 0)
-  const end = parseTime(to, plan.duration)
+  const start = parseVodTime(from, 0)
+  const end = parseVodTime(to, plan.duration)
   if (!(
     start >= 0 &&
     start < plan.duration &&

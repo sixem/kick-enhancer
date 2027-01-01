@@ -1,5 +1,26 @@
+import { formatTimestamp, parseVodTime } from '../vodPage.ts'
 import { estimateDownloadTransfer } from './downloadProgress.ts'
 import type { DownloadJobSnapshot } from '../manager/downloadManager.ts'
+
+export { formatTimestamp }
+
+export function formatRangeError(from: string, to: string, duration: number) {
+  const start = parseVodTime(from, 0)
+  const end = parseVodTime(to, duration)
+  if (!Number.isFinite(start) || !Number.isFinite(end))
+    return 'Use h:mm:ss, m:ss or seconds.'
+  if (start >= duration || end > Math.ceil(duration))
+    return `VOD ends at ${formatTimestamp(duration)}.`
+  return 'End must be after start.'
+}
+
+export function formatSavedRange(from: string, to: string) {
+  if (!from.trim() && !to.trim()) return 'Full VOD'
+  const start = parseVodTime(from, 0)
+  const end = parseVodTime(to, Infinity)
+  if (!Number.isFinite(start) || !(start < end)) return 'Invalid range'
+  return `${formatTimestamp(start)} – ${Number.isFinite(end) ? formatTimestamp(end) : 'end'}`
+}
 
 export function formatStatus(job: DownloadJobSnapshot) {
   const labels: Record<DownloadJobSnapshot['status'], string> = {
@@ -107,10 +128,4 @@ export function formatDuration(duration: number | undefined) {
   if (seconds >= 3600) return formatTimestamp(seconds)
   const minutes = Math.floor(seconds / 60)
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`
-}
-
-export function formatTimestamp(duration: number) {
-  const seconds = Math.round(duration)
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${Math.floor(seconds / 3600)}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`
 }

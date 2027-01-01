@@ -48,7 +48,6 @@ export function StreamAndClipSettingsSection({
     <div className="ke-settings">
       <Toggle
         checked={settings.showHiddenViewerCounts}
-        description="Restore KICK-reported viewer counts on live channels."
         label="Show hidden viewer counts"
         onCheckedChange={(visible) => {
           void setShowHiddenViewerCounts(visible)
@@ -56,7 +55,7 @@ export function StreamAndClipSettingsSection({
       />
       <Toggle
         checked={settings.showStreamUptime}
-        description="Show how long live streams have been running on thumbnails and sidebar tooltips."
+        description="On stream cards, in the sidebar and in channel previews."
         label="Show stream uptime"
         onCheckedChange={(visible) => {
           void setShowStreamUptime(visible)
@@ -64,7 +63,6 @@ export function StreamAndClipSettingsSection({
       />
       <Toggle
         checked={settings.showClipDownloadButtons}
-        description="Show download actions on clip cards, clip pages and VOD pages."
         label="Show clip and VOD download buttons"
         onCheckedChange={(visible) => {
           void setShowClipDownloadButtons(visible)
@@ -105,7 +103,7 @@ export function ChatSettingsSection({
     <div className="ke-settings">
       <Toggle
         checked={settings.showChatStatistics}
-        description="Show live message activity, active chatters, socket RTT, and session totals in chat."
+        description="Message rate, active chatters, latency and session totals."
         label="Show chat statistics"
         onCheckedChange={(visible) => {
           void setShowChatStatistics(visible)
@@ -113,14 +111,13 @@ export function ChatSettingsSection({
       />
       <Toggle
         checked={settings.showDeletedMessages}
-        description="Keep recently observed message text visible when KICK deletes it."
+        description="Only messages received in this tab."
         label="Show deleted chat messages"
         onCheckedChange={(visible) => {
           void setShowDeletedMessages(visible)
         }}
       />
       <TrackBar
-        description="Limit how many recent chat messages are kept in memory."
         disabled={!settings.showDeletedMessages}
         formatValue={(value) => `${value} messages`}
         label="Messages to cache"
@@ -134,7 +131,6 @@ export function ChatSettingsSection({
       />
       <hr className="ke-settings__divider" />
       <SelectBox
-        description="Change the typeface used in the message list."
         label="Chat font"
         onValueChange={(value) => {
           void setChatFontFamily(
@@ -145,7 +141,6 @@ export function ChatSettingsSection({
         value={settings.fontFamily ?? 'default'}
       />
       <TrackBar
-        description="Adjust message text without changing usernames, timestamps, or controls."
         formatValue={(value) =>
           settings.fontWeight === null
             ? `KICK default (${value})`
@@ -161,7 +156,7 @@ export function ChatSettingsSection({
         value={settings.fontWeight ?? CHAT_FONT_WEIGHT_DEFAULT}
       />
       <TrackBar
-        description="Adjust chat messages, timestamps, replies, and emotes together."
+        description="Also scales timestamps, replies and emotes."
         formatValue={(value) =>
           settings.fontSize === null
             ? `KICK default (${value}px)`
@@ -177,7 +172,6 @@ export function ChatSettingsSection({
         value={settings.fontSize ?? kickDefaults.fontSize}
       />
       <TrackBar
-        description="Adjust the vertical space inside each chat message."
         formatValue={(value) =>
           settings.messageSpacing === null
             ? `KICK default (${value}px)`
@@ -194,7 +188,6 @@ export function ChatSettingsSection({
       />
       <Toggle
         checked={settings.messageDividers}
-        description="Add a subtle divider between chat messages."
         label="Message dividers"
         onCheckedChange={(enabled) => {
           void setChatMessageDividers(enabled)
@@ -228,7 +221,7 @@ export function VisibilitySettingsSection({
     <div className="ke-settings">
       <Toggle
         checked={settings.classicKick}
-        description="Use the compact header, sidebar, stream cards and chat, without the player glow."
+        description="Compact layout, square player and black background."
         label="Classic KICK"
         onCheckedChange={(enabled) => {
           void setClassicKick(enabled)
@@ -236,7 +229,7 @@ export function VisibilitySettingsSection({
       />
       <Toggle
         checked={settings.disableBackgroundGradient}
-        description="Remove the glow on streams, the home page and category pages."
+        description="Applies to the modern layout."
         label="Disable background gradient"
         onCheckedChange={(disabled) => {
           void setDisableBackgroundGradient(disabled)
@@ -244,7 +237,6 @@ export function VisibilitySettingsSection({
       />
       <Toggle
         checked={settings.hideChatLeaderboard}
-        description="Remove the gift and KICKs leaderboard above chat."
         label="Hide chat leaderboard"
         onCheckedChange={(hidden) => {
           void setHideChatLeaderboard(hidden)
@@ -252,7 +244,6 @@ export function VisibilitySettingsSection({
       />
       <Toggle
         checked={settings.hideHomepageCarousel}
-        description="Remove the featured autoplaying stream and chat from the homepage."
         label="Hide homepage carousel"
         onCheckedChange={(hidden) => {
           void setHideHomepageCarousel(hidden)
@@ -260,7 +251,6 @@ export function VisibilitySettingsSection({
       />
       <Toggle
         checked={settings.hideGamblingStreams}
-        description="Hide live followed gambling streams."
         label="Hide followed gambling streams"
         onCheckedChange={(hidden) => {
           void setHideGamblingStreams(hidden)
@@ -268,7 +258,7 @@ export function VisibilitySettingsSection({
       />
       <Toggle
         checked={settings.hideFollowingRecommendations}
-        description='Remove the "Channels you might like" section from the Following page.'
+        description="On the Following page."
         label='Hide "Channels you might like"'
         onCheckedChange={(hidden) => {
           void setHideFollowingRecommendations(hidden)
@@ -276,7 +266,7 @@ export function VisibilitySettingsSection({
       />
       <Toggle
         checked={settings.hideRecommendedChannels}
-        description="Remove recommended and similar channels from the sidebar."
+        description="Includes similar channels in the sidebar."
         label="Hide recommended channels"
         onCheckedChange={(hidden) => {
           void setHideRecommendedChannels(hidden)
@@ -284,7 +274,6 @@ export function VisibilitySettingsSection({
       />
       <Toggle
         checked={settings.rememberSidebarState}
-        description="Restore the sidebar to its last expanded or collapsed state on reloads."
         label="Remember sidebar state"
         onCheckedChange={(enabled) => {
           void setRememberSidebarState(enabled)

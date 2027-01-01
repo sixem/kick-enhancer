@@ -1,4 +1,4 @@
-import { observeOutsideSubtrees } from '../dom/observeOutsideSubtrees.ts'
+import { observePage } from '../dom/observePage.ts'
 import { type Dispose } from '../lifecycle.ts'
 
 export const SIDEBAR_BUTTON_SELECTOR = [
@@ -82,12 +82,9 @@ export function observeSidebarLayout(
     callbacks.onContentChange()
   }
 
-  const stopDiscovery = observeOutsideSubtrees(
+  const stopDiscovery = observePage(
     ownerDocument.documentElement,
-    ['channel-chatroom'],
     {
-      childList: true,
-      attributes: true,
       attributeFilter: ['data-sidebar', 'data-viewport-state'],
     },
     bindLayout,

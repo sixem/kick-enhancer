@@ -1,6 +1,6 @@
 import { unsafeWindow } from '$'
 
-import { observeOutsideSubtrees } from '../../dom/observeOutsideSubtrees'
+import { observePage } from '../../dom/observePage'
 import { onDocumentElementReady } from '../../dom/onDocumentElementReady'
 import { type Dispose } from '../../lifecycle'
 import { observeSetting } from '../../settings/settings'
@@ -115,14 +115,11 @@ export function startGamblingStreamsVisibility(): Dispose {
 
     applyGamblingStreamsVisibility(true)
     stopDomObserver?.()
-    stopDomObserver = observeOutsideSubtrees(
+    stopDomObserver = observePage(
       document.documentElement,
-      ['channel-chatroom'],
       {
         attributeFilter: ['data-testid', 'data-variant', 'href'],
-        attributes: true,
         characterData: true,
-        childList: true,
       },
       (records) => {
         if (gamblingStreamsHidden && mutationsTouchGamblingSurfaces(records)) {

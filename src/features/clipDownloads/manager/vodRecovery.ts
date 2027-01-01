@@ -14,6 +14,11 @@ type Selection = Readonly<{ quality: string; from: string; to: string }>
 type Checkpoint = Selection &
   Readonly<{
     signature: string
+    channel?: string
+    title?: string
+    segmentBytes?: number
+    expiresAt?: number
+    indexBytes?: number
     integrity?: 'range'
     completed: number
     total: number
@@ -57,7 +62,7 @@ async function checkpoint(
   directory: Directory,
 ): Promise<Checkpoint | undefined> {
   const file = await (await directory.getFileHandle(INDEX)).getFile()
-  if (!file.size || file.size > 1024 || Date.now() - file.lastModified > DAY)
+  if (!file.size || file.size > 2048 || Date.now() - file.lastModified >= DAY)
     return
   const data = JSON.parse(await file.text()) as Partial<Checkpoint> | null
   if (!data) return
@@ -81,7 +86,33 @@ async function checkpoint(
     total > 50_000
   )
     return
-  return { quality, from, to, signature, completed, total, integrity }
+  const channel =
+    typeof data.channel === 'string' && /^[a-z0-9_-]{1,64}$/i.test(data.channel)
+      ? data.channel
+      : undefined
+  const title =
+    typeof data.title === 'string' ? data.title.slice(0, 120) : undefined
+  const segmentBytes =
+    typeof data.segmentBytes === 'number' &&
+    Number.isSafeInteger(data.segmentBytes) &&
+    data.segmentBytes > 0 &&
+    data.segmentBytes <= completed * (16 * 1024 * 1024 + DIGEST_BYTES)
+      ? data.segmentBytes
+      : undefined
+  return {
+    quality,
+    from,
+    to,
+    signature,
+    completed,
+    total,
+    integrity,
+    channel,
+    title,
+    segmentBytes,
+    expiresAt: file.lastModified + DAY,
+    indexBytes: file.size,
+  }
 }
 
 async function find(parent: Directory, id: string) {
@@ -98,6 +129,67 @@ async function find(parent: Directory, id: string) {
   }
   if (!saved) await remove(parent, id)
   return saved
+}
+
+export type RecoveryEntry = Readonly<{
+  id: string
+  pageUrl?: string
+  saved: Checkpoint
+  bytes: number
+  expiresAt: number
+}>
+
+// Older snapshots do not have a running byte count. Read only file
+// metadata, and never hold the replay lock while walking a large directory.
+async function legacySize(parent: Directory, id: string, signal: AbortSignal) {
+  const directory: Directory = await parent.getDirectoryHandle(id)
+  let bytes = 0
+  if (!directory.keys) return 0
+  for await (const key of directory.keys()) {
+    signal.throwIfAborted()
+    if (!/^\d{1,5}\.ts$/.test(key)) continue
+    const file = await (await directory.getFileHandle(key)).getFile()
+    bytes += file.size
+  }
+  return bytes
+}
+
+export async function listRecoveries(
+  signal: AbortSignal,
+): Promise<RecoveryEntry[]> {
+  if (!navigator.storage?.getDirectory || !navigator.locks)
+    throw new Error('Storage unavailable')
+  let parent: Directory
+  try {
+    parent = await folder(false)
+  } catch (error) {
+    if (errorName(error) === 'NotFoundError') return []
+    throw error
+  }
+  if (!parent.keys) throw new Error('Storage unavailable')
+  const entries: RecoveryEntry[] = []
+  for await (const id of parent.keys()) {
+    signal.throwIfAborted()
+    if (getVodFromHref(`/vod/videos/${id}`)?.id !== id) continue
+    const saved = await locked(id, () => find(parent, id))
+    if (!saved?.expiresAt) continue
+    const pageUrl = saved.channel
+      ? getVodFromHref(`/${saved.channel}/videos/${id}`)?.pageUrl
+      : undefined
+    try {
+      const bytes = saved.segmentBytes ?? (await legacySize(parent, id, signal))
+      entries.push({
+        id,
+        pageUrl,
+        saved,
+        bytes: bytes + (saved.indexBytes ?? 0),
+        expiresAt: saved.expiresAt,
+      })
+    } catch (error) {
+      if (errorName(error) !== 'NotFoundError') throw error
+    }
+  }
+  return entries.sort((a, b) => a.expiresAt - b.expiresAt)
 }
 
 async function sweep(parent: Directory, current: string) {
@@ -148,7 +240,8 @@ export async function discardRecovery(pageUrl: string, saved: Checkpoint) {
       if (!current) return true
       if (
         current.signature !== saved.signature ||
-        current.completed !== saved.completed
+        current.completed !== saved.completed ||
+        current.expiresAt !== saved.expiresAt
       )
         return false
       await parent.removeEntry(page.id, { recursive: true })
@@ -242,6 +335,7 @@ function createCache(
   onUnavailable: () => void,
 ): SegmentCache {
   let completed = initial.completed
+  let segmentBytes = initial.segmentBytes
   let writable = true
   return {
     async read(index, buffer) {
@@ -259,10 +353,12 @@ function createCache(
         // Repairing a bad segment never moves this marker backwards.
         if (index >= completed) {
           completed = index + 1
+          if (segmentBytes !== undefined)
+            segmentBytes += bytes.byteLength + DIGEST_BYTES
           await write(
             directory,
             INDEX,
-            JSON.stringify({ ...initial, completed }),
+            JSON.stringify({ ...initial, completed, segmentBytes }),
           )
         }
       } catch {
@@ -309,6 +405,9 @@ export async function withVodRecovery(
       const cache = createCache(
         directory,
         {
+          channel: page.channel,
+          title: plan.vod?.source.metadata?.title?.slice(0, 120),
+          segmentBytes: current ? current.segmentBytes : 0,
           quality: selection.quality,
           from: selection.from.trim(),
           to: selection.to.trim(),
