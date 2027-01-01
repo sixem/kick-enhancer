@@ -41,12 +41,18 @@ test('current-viewers polling owns visibility, intervals, and cancellation', () 
   poller.start()
   poller.syncTargets(new Set(['active-channel']), 'active-channel')
 
-  assert.deepEqual(timing.intervalDelays(), [30_000, 120_000])
-  timing.runInterval(30_000)
+  assert.deepEqual(timing.intervalDelays(), [])
   assert.equal(requests.length, 0)
 
   hidden = false
   visibilityListener()
+  assert.deepEqual(timing.intervalDelays(), [30_000, 120_000])
+  hidden = true
+  visibilityListener()
+  assert.deepEqual(timing.intervalDelays(), [])
+  hidden = false
+  visibilityListener()
+  assert.deepEqual(timing.intervalDelays(), [30_000, 120_000])
   assert.equal(requests.length, 1)
   assert.deepEqual(readIds(requests[0].url), ['42'])
   assert.equal(requests[0].signal.aborted, false)

@@ -105,6 +105,10 @@ export function setShowStreamUptime(visible: boolean) {
   return updateUiSetting('showStreamUptime', visible)
 }
 
+export function setReduceBackgroundActivity(enabled: boolean) {
+  return updateUiSetting('reduceBackgroundActivity', enabled)
+}
+
 export function setClassicKick(enabled: boolean) {
   return updateUiSetting('classicKick', enabled)
 }

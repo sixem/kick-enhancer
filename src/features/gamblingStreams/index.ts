@@ -1,3 +1,8 @@
+import {
+  MESSAGES_SELECTOR as CHATROOM_MESSAGES_SELECTOR,
+  SIDEBAR_SELECTOR,
+} from '../../dom/kickSelectors.ts'
+import { isPagePaused, whilePageActive } from '../../dom/pageActivity'
 import { unsafeWindow } from '$'
 
 import { observePage } from '../../dom/observePage'
@@ -16,9 +21,8 @@ import { handleFollowedChannelsCapture } from './followedChannelsCapture'
 const STYLE_ID = 'kick-enhancer-hide-gambling-streams'
 const GAMBLING_SURFACE_SELECTOR = [
   FOLLOWED_STREAMS_SELECTOR,
-  '#sidebar-wrapper',
+  SIDEBAR_SELECTOR,
 ].join(', ')
-const CHATROOM_MESSAGES_SELECTOR = '#chatroom-messages'
 
 let gamblingStreamsHidden = false
 let featureActive = false
@@ -42,6 +46,7 @@ function updateSidebarRows() {
 
 function scheduleSidebarScan() {
   if (
+    isPagePaused() ||
     !featureActive ||
     !gamblingStreamsHidden ||
     sidebarScanFrame !== undefined
@@ -115,19 +120,28 @@ export function startGamblingStreamsVisibility(): Dispose {
 
     applyGamblingStreamsVisibility(true)
     stopDomObserver?.()
-    stopDomObserver = observePage(
-      document.documentElement,
-      {
-        attributeFilter: ['data-testid', 'data-variant', 'href'],
-        characterData: true,
-      },
-      (records) => {
-        if (gamblingStreamsHidden && mutationsTouchGamblingSurfaces(records)) {
-          scheduleSidebarScan()
-        }
-      },
-    )
-    scheduleSidebarScan()
+    stopDomObserver = whilePageActive(() => {
+      scheduleSidebarScan()
+      const disconnect = observePage(
+        document.documentElement,
+        {
+          attributeFilter: ['data-testid', 'data-variant', 'href'],
+          characterData: true,
+        },
+        (records) => {
+          if (
+            gamblingStreamsHidden &&
+            mutationsTouchGamblingSurfaces(records)
+          ) {
+            scheduleSidebarScan()
+          }
+        },
+      )
+      return () => {
+        disconnect()
+        cancelSidebarScan()
+      }
+    })
   }
 
   function requestVisibilityActivation() {

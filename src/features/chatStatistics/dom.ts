@@ -1,3 +1,7 @@
+import {
+  CHATROOM_SELECTOR,
+  MESSAGES_SELECTOR,
+} from '../../dom/kickSelectors.ts'
 import { CHAT_TOOLBAR_SELECTOR, isVisibleLiveChat } from '../shared/liveChat.ts'
 
 export type ChatStatisticsAnchors = Readonly<{
@@ -9,8 +13,6 @@ export type ChatStatisticsAnchors = Readonly<{
   )
 
 export const NARROW_CHAT_QUERY = '(width < 64rem)'
-const CHATROOM_SELECTOR = '#channel-chatroom'
-const MESSAGES_SELECTOR = '#chatroom-messages'
 const TITLE_POSITION_CLASSES = [
   'absolute',
   'left-1/2',

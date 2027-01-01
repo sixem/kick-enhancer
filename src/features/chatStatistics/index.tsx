@@ -1,3 +1,8 @@
+import {
+  CHATROOM_SELECTOR,
+  MESSAGES_SELECTOR,
+} from '../../dom/kickSelectors.ts'
+import { isPagePaused, whilePageActive } from '../../dom/pageActivity'
 import { render } from 'preact'
 
 import { type Dispose } from '../../lifecycle'
@@ -16,7 +21,6 @@ import {
 export { initializeChatStatisticsCapture } from './runtime.ts'
 
 const NATIVE_TITLE_ATTRIBUTE = 'data-ke-native-chat-title'
-const CHATROOM_SELECTOR = '#channel-chatroom'
 const PANEL_HOST_ID = 'kick-enhancer-chat-statistics-panel'
 const STYLE_ID = 'kick-enhancer-chat-statistics-styles'
 const TITLE_HOST_ID = 'kick-enhancer-chat-statistics-title'
@@ -142,7 +146,7 @@ function startStatisticsUi(): Dispose {
   const reconcile = () => {
     reconcileScheduled = false
 
-    if (stopped) {
+    if (stopped || isPagePaused()) {
       return
     }
 
@@ -189,7 +193,7 @@ function startStatisticsUi(): Dispose {
       rttTimer = undefined
     }
 
-    if (!panelOpen || snapshot.status !== 'active') {
+    if (isPagePaused() || !panelOpen || snapshot.status !== 'active') {
       return
     }
 
@@ -231,31 +235,41 @@ function startStatisticsUi(): Dispose {
     reconcilePanel()
   }
 
-  const stopSnapshots = runtime.subscribe(applySnapshot)
+  const stopActivity = whilePageActive(() => {
+    const stopSnapshots = runtime.subscribe(applySnapshot)
 
-  const stopDomObserver = observeChatStatisticsDom((mutations) => {
-    const relevant = mutations.filter((mutation) => {
-      const target =
-        mutation.target instanceof Element
-          ? mutation.target
-          : mutation.target.parentElement
-      return !target?.closest('#chatroom-messages')
+    const stopDomObserver = observeChatStatisticsDom((mutations) => {
+      const relevant = mutations.filter((mutation) => {
+        const target =
+          mutation.target instanceof Element
+            ? mutation.target
+            : mutation.target.parentElement
+        return !target?.closest(MESSAGES_SELECTOR)
+      })
+      if (relevant.length === 0) return
+
+      if (
+        titleIsAttached() &&
+        (!panelOpen || panelHost?.isConnected) &&
+        !relevant.some(mutationMayChangeChatroom)
+      ) {
+        return
+      }
+      scheduleReconcile()
     })
-    if (relevant.length === 0) return
 
-    if (
-      titleIsAttached() &&
-      (!panelOpen || panelHost?.isConnected) &&
-      !relevant.some(mutationMayChangeChatroom)
-    ) {
-      return
+    const narrow = window.matchMedia(NARROW_CHAT_QUERY)
+    narrow.addEventListener('change', scheduleReconcile)
+    reconcile()
+    if (panelOpen && !rttTimer) updateRttSampling()
+    return () => {
+      narrow.removeEventListener('change', scheduleReconcile)
+      stopDomObserver()
+      stopSnapshots()
+      if (rttTimer) clearInterval(rttTimer)
+      rttTimer = undefined
     }
-    scheduleReconcile()
   })
-
-  const narrow = window.matchMedia(NARROW_CHAT_QUERY)
-  narrow.addEventListener('change', scheduleReconcile)
-  reconcile()
 
   return () => {
     if (stopped) {
@@ -263,9 +277,7 @@ function startStatisticsUi(): Dispose {
     }
 
     stopped = true
-    narrow.removeEventListener('change', scheduleReconcile)
-    stopDomObserver()
-    stopSnapshots()
+    stopActivity()
     panelOpen = false
     updateRttSampling()
     removePanel()

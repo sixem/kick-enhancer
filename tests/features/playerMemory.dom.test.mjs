@@ -120,3 +120,17 @@ test('skips unavailable qualities and ignores options from other menus', async (
   )
   stop()
 })
+
+test('player fallback excludes cached routes and ambiguous previews', (t) => {
+  const w = new Window({ url })
+  t.after(() => w.close())
+  const doc = w.document
+  doc.body.innerHTML = `<div style="display: none !important;"><main><div id="injected-channel-player"><video id="video-player"></video></div></main></div>
+  <main><video></video><div id="injected-channel-player"><video id="renamed"></video></div></main>`
+  const video = doc.getElementById('renamed')
+  assert.equal(mainVideo(doc)?.id, 'renamed')
+  video.after(doc.createElement('video'))
+  assert.equal(mainVideo(doc), null)
+  video.id = 'video-player'
+  assert.ok(mainVideo(doc) === video)
+})

@@ -55,6 +55,11 @@ export class ViewerCountAcquisition {
     this.#currentViewers.stop()
   }
 
+  pauseDetails() {
+    // Preserve retry deadlines. The viewer poller already gates requests on visibility.
+    this.#channelDetails.resetRoute()
+  }
+
   beginRoute() {
     if (!this.#enabled) {
       return

@@ -1,3 +1,4 @@
+import { isPagePaused, whilePageActive } from '../../dom/pageActivity'
 import { unsafeWindow } from '$'
 
 import { observePage } from '../../dom/observePage'
@@ -169,7 +170,19 @@ function activateFeatureDom() {
   lastUrl = window.location.href
   applyStyleToggle(STYLE_ID, styles, true)
   acquisition.start()
-  installDomObserver()
+  stopDomObserver = whilePageActive(() => {
+    handleRouteChange()
+    const disconnect = installDomObserver()
+    syncUptimeRefreshTimer()
+    scheduleRender('visible', 0)
+    return () => {
+      disconnect()
+      cancelRender()
+      clearUptimeRefreshTimer()
+      acquisition.pauseDetails()
+      sidebarHoverTarget = undefined
+    }
+  })
   installRouteObserver()
   desktopLayout = window.matchMedia('(min-width: 64rem)')
   desktopLayout.addEventListener('change', handleLayoutChange)
@@ -177,8 +190,6 @@ function activateFeatureDom() {
   document.addEventListener('pointerout', handleSidebarHoverEnd, true)
   document.addEventListener('focusin', handleSidebarHover, true)
   document.addEventListener('focusout', handleSidebarHoverEnd, true)
-  syncUptimeRefreshTimer()
-  scheduleRender('enabled', 0)
   log.info('Enabled')
 }
 
@@ -202,22 +213,21 @@ function deactivateFeatureDom() {
   document.removeEventListener('focusin', handleSidebarHover, true)
   document.removeEventListener('focusout', handleSidebarHoverEnd, true)
 
-  if (renderTimer !== undefined) {
-    window.clearTimeout(renderTimer)
-    renderTimer = undefined
-    renderDeadline = Number.POSITIVE_INFINITY
-    renderReason = ''
-  }
-
-  clearUptimeRefreshTimer()
-
   sidebarHoverTarget = undefined
   cleanupViewerCountDom()
   applyStyleToggle(STYLE_ID, styles, false)
 }
 
+function cancelRender() {
+  if (renderTimer === undefined) return
+  window.clearTimeout(renderTimer)
+  renderTimer = undefined
+  renderDeadline = Number.POSITIVE_INFINITY
+  renderReason = ''
+}
+
 function syncUptimeRefreshTimer() {
-  if (!domFeatureActive || !streamUptimeEnabled) {
+  if (isPagePaused() || !domFeatureActive || !streamUptimeEnabled) {
     clearUptimeRefreshTimer()
     return
   }
@@ -305,11 +315,7 @@ function handleCaptureMessage(event: MessageEvent<unknown>) {
 }
 
 function installDomObserver() {
-  if (stopDomObserver || !document.documentElement) {
-    return
-  }
-
-  stopDomObserver = observePage(
+  return observePage(
     document.documentElement,
     {
       attributeFilter: ['data-sidebar', 'data-testid', 'data-variant', 'href'],
@@ -331,7 +337,7 @@ function installDomObserver() {
 }
 
 function scheduleRender(reason: string, delay = RENDER_DELAY_MS) {
-  if (!featureEnabled || !domFeatureActive) {
+  if (isPagePaused() || !featureEnabled || !domFeatureActive) {
     return
   }
 

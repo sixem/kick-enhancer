@@ -1,8 +1,12 @@
+import {
+  CHATROOM_ID,
+  CHATROOM_SELECTOR,
+  MESSAGES_ID,
+} from '../../dom/kickSelectors.ts'
 import { observeOutsideSubtrees } from '../../dom/observeOutsideSubtrees.ts'
 import { observePage } from '../../dom/observePage.ts'
 import { type Dispose } from '../../lifecycle.ts'
 
-const CHATROOM_SELECTOR = '#channel-chatroom'
 const VISIBILITY_ATTRIBUTES = [
   'aria-hidden',
   'class',
@@ -36,7 +40,7 @@ export function observeChatStatisticsDom(
         observeOutsideSubtrees(
           chatroom,
           [
-            'chatroom-messages',
+            MESSAGES_ID,
             'kick-enhancer-chat-statistics-title',
             'kick-enhancer-chat-statistics-panel',
           ],
@@ -75,7 +79,7 @@ export function observeChatStatisticsDom(
     (records) => {
       const changed =
         chatrooms.some(
-          (room) => !room.isConnected || room.id !== 'channel-chatroom',
+          (room) => !room.isConnected || room.id !== CHATROOM_ID,
         ) ||
         records.some((record) => {
           if (record.type === 'attributes') {

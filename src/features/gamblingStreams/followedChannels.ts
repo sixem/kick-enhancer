@@ -1,3 +1,7 @@
+import {
+  SIDEBAR_SELECTOR,
+  FOLLOWING_LINK_SELECTOR,
+} from '../../dom/kickSelectors.ts'
 import { FOLLOWED_STREAMS_SELECTOR } from '../shared/following.ts'
 import {
   getChannelSlugFromPath,
@@ -5,8 +9,6 @@ import {
 } from '../viewerCounts/model/slug.ts'
 
 export const SIDEBAR_GAMBLING_ATTRIBUTE = 'data-kick-enhancer-gambling-stream'
-export const SIDEBAR_FOLLOWING_SELECTOR =
-  'a[data-testid^="sidebar-following-channel-"]'
 
 const GAMBLING_CATEGORY_NAME = 'Slots & Casino'
 
@@ -108,13 +110,13 @@ export function reconcileGamblingSidebarRows(
   // KICK can reuse a previously hidden row for a different sidebar section.
   const stale = new Set(
     document.querySelectorAll(
-      `#sidebar-wrapper [${SIDEBAR_GAMBLING_ATTRIBUTE}]`,
+      `${SIDEBAR_SELECTOR} [${SIDEBAR_GAMBLING_ATTRIBUTE}]`,
     ),
   )
   if (hidden) {
     const domChannelStates = getDomGamblingChannelStates(document)
     for (const link of document.querySelectorAll<HTMLAnchorElement>(
-      `#sidebar-wrapper ${SIDEBAR_FOLLOWING_SELECTOR}`,
+      `${SIDEBAR_SELECTOR} ${FOLLOWING_LINK_SELECTOR}`,
     )) {
       // The sidebar can go offline before the feed or Following grid updates.
       if (link.querySelector('[data-scope="avatar"][data-variant="default"]'))

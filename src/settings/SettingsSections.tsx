@@ -16,6 +16,7 @@ import {
   setHideGamblingStreams,
   setHideHomepageCarousel,
   setHideRecommendedChannels,
+  setReduceBackgroundActivity,
   setRememberSidebarState,
   setShowClipDownloadButtons,
   setShowHiddenViewerCounts,
@@ -270,6 +271,14 @@ export function VisibilitySettingsSection({
         label="Hide recommended channels"
         onCheckedChange={(hidden) => {
           void setHideRecommendedChannels(hidden)
+        }}
+      />
+      <Toggle
+        checked={settings.reduceBackgroundActivity}
+        label="Reduce background activity"
+        description="Pause visual updates in hidden tabs. Playback and downloads continue."
+        onCheckedChange={(enabled) => {
+          void setReduceBackgroundActivity(enabled)
         }}
       />
       <Toggle

@@ -1,3 +1,5 @@
+import { MESSAGES_SELECTOR as CHATROOM_MESSAGES_SELECTOR } from '../../dom/kickSelectors.ts'
+import { whilePageActive } from '../../dom/pageActivity'
 import { unsafeWindow } from '$'
 import { render } from 'preact'
 
@@ -40,7 +42,6 @@ const HOST_SELECTOR = '[data-ke-clip-download-host]'
 const FOLLOW_SELECTOR = '[data-testid="follow-button"]'
 const DIRECT_ACTION_ANCHOR_SELECTOR = `${FOLLOW_SELECTOR}, main [data-testid="livestream-title"]`
 const DIRECT_HOST_SELECTOR = '[data-ke-direct-clip-download-host]'
-const CHATROOM_MESSAGES_SELECTOR = '#chatroom-messages'
 
 const log = createLogger('clip-downloads')
 let stopActiveIntegration: Dispose | undefined
@@ -416,18 +417,24 @@ export function startClipDownloadActions(
       return
     }
 
-    lastUrl = window.location.href
-    reconcileExistingActions()
-    breakpoint.addEventListener('change', reconcileDirectClipAction)
-    stopActionObserver = observePage(
-      document.documentElement,
-      { attributeFilter: ['href', 'src'] },
-      handleMutations,
-    )
+    stopActionObserver = whilePageActive(() => {
+      lastUrl = window.location.href
+      reconciler.removeDisconnected()
+      reconcileExistingActions()
+      breakpoint.addEventListener('change', reconcileDirectClipAction)
+      const disconnect = observePage(
+        document.documentElement,
+        { attributeFilter: ['href', 'src'] },
+        handleMutations,
+      )
+      return () => {
+        breakpoint.removeEventListener('change', reconcileDirectClipAction)
+        disconnect()
+      }
+    })
   }
 
   function disconnectActionObserver() {
-    breakpoint.removeEventListener('change', reconcileDirectClipAction)
     stopActionObserver?.()
     stopActionObserver = undefined
     reconciler.teardown()

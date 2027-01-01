@@ -1,11 +1,12 @@
+import { CHATROOM_ID, MESSAGES_ID, PLAYER_ID } from './kickSelectors.ts'
 import { observeOutsideSubtrees } from './observeOutsideSubtrees.ts'
 
 // These surfaces have their own listeners. Keep per-frame changes, chat
 // traffic and our own UI renders out of all page discovery observers.
 const excluded = [
-  'channel-chatroom',
-  'chatroom-messages',
-  'injected-channel-player',
+  CHATROOM_ID,
+  MESSAGES_ID,
+  PLAYER_ID,
   'kick-enhancer-top-nav',
   'kick-enhancer-download-center',
   'kick-enhancer-chat-statistics-panel',

@@ -72,6 +72,11 @@ export class CurrentViewersPoller {
     this.#stopWatchingVisibility = this.#subscribeVisibility(
       this.#handleVisibilityChange,
     )
+    if (!this.#isHidden()) this.#startTimers()
+  }
+
+  #startTimers() {
+    if (this.#activePollTimer !== undefined) return
     this.#activePollTimer = this.#timing.scheduleInterval(() => {
       void this.#pollActiveChannel()
     }, CHANNEL_POLL_INTERVAL_MS)
@@ -89,7 +94,10 @@ export class CurrentViewersPoller {
     this.#resetRouteState()
     this.#stopWatchingVisibility?.()
     this.#stopWatchingVisibility = undefined
+    this.#stopTimers()
+  }
 
+  #stopTimers() {
     if (this.#activePollTimer !== undefined) {
       this.#timing.cancelInterval(this.#activePollTimer)
       this.#activePollTimer = undefined
@@ -297,9 +305,13 @@ export class CurrentViewersPoller {
   }
 
   readonly #handleVisibilityChange = () => {
-    if (!this.#isHidden()) {
-      void this.#pollVisibleTargets()
+    if (!this.#enabled) return
+    if (this.#isHidden()) {
+      this.#stopTimers()
+      return
     }
+    this.#startTimers()
+    void this.#pollVisibleTargets()
   }
 }
 

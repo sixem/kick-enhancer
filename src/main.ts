@@ -1,4 +1,5 @@
 import { onDocumentElementReady } from './dom/onDocumentElementReady'
+import { trackPageActivity } from './dom/pageActivity'
 import { startBackgroundGradientVisibility } from './features/backgroundGradient'
 import { startClassicKick } from './features/classicKick'
 import { startChatAppearance } from './features/chatAppearance'
@@ -27,6 +28,7 @@ import { createLogger } from './logging/logger'
 import {
   getSettings,
   initializeSettings,
+  observeSetting,
   updateSettings,
 } from './settings/settings'
 import { startTopNavButton } from './ui/App'
@@ -48,6 +50,12 @@ async function start() {
 
   stopFeatures?.()
   stopFeatures = composeDisposers(
+    trackPageActivity(document, (listener) =>
+      observeSetting(
+        (settings) => settings.ui.reduceBackgroundActivity,
+        listener,
+      ),
+    ),
     startClassicKick(),
     startBackgroundGradientVisibility(),
     startChatAppearance(),
