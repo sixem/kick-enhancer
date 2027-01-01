@@ -18,7 +18,8 @@
 
 ## Installation
 
-With a userscript manager installed, get KICK Enhancer from [Greasy Fork](https://greasyfork.org/en/scripts/589209-kick-enhancer) or [GitHub](https://raw.githubusercontent.com/sixem/kick-enhancer/main/dist/kick-enhancer.user.js). Open **K+** on [KICK](https://kick.com/) to customize it.
+- **Extension** — [Chrome Web Store](https://chromewebstore.google.com/detail/kick-enhancer/jfggemnanbcdadfhbngncojdfbaoknbb)
+- **Userscript** — [Greasy Fork](https://greasyfork.org/en/scripts/589209-kick-enhancer) · [GitHub](https://raw.githubusercontent.com/sixem/kick-enhancer/main/dist/kick-enhancer.user.js)
 
 ## Development
 
@@ -33,5 +34,3 @@ pnpm build
 ```
 
 Run `pnpm build:extensions` for Chrome and Firefox builds in `release/<version>/`.
-
-[Privacy policy](PRIVACY.md)
