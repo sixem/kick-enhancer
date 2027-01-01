@@ -67,17 +67,23 @@ export function initializeViewerCountCapture() {
 
 export function startViewerEnhancements(): Dispose {
   stopActiveFeature?.()
-  const settings = getSettings()
-  setFeaturesEnabled(
-    settings.ui.showHiddenViewerCounts,
-    settings.ui.showStreamUptime,
-  )
+  let previous = getSettings().ui
+  setFeaturesEnabled(previous.showHiddenViewerCounts, previous.showStreamUptime)
 
-  stopWatchingSettings = subscribeSettings((settings) => {
-    setFeaturesEnabled(
-      settings.ui.showHiddenViewerCounts,
-      settings.ui.showStreamUptime,
-    )
+  stopWatchingSettings = subscribeSettings(({ ui }) => {
+    const last = previous
+    previous = ui
+    if (
+      ui.showHiddenViewerCounts === last.showHiddenViewerCounts &&
+      ui.showStreamUptime === last.showStreamUptime &&
+      ui.hideFollowingRecommendations === last.hideFollowingRecommendations &&
+      ui.hideGamblingStreams === last.hideGamblingStreams &&
+      ui.hideRecommendedChannels === last.hideRecommendedChannels
+    ) {
+      return
+    }
+
+    setFeaturesEnabled(ui.showHiddenViewerCounts, ui.showStreamUptime)
   })
   let stopped = false
   const stop = () => {
