@@ -141,6 +141,20 @@
   display: none !important;
 }
 
+// Skip offscreen Upcoming Streams carousels during resize and theme changes.
+// Reserve the time and channel rows, gaps and 36:47 image until first paint.
+#upcoming-streams [class~='group/timeline'] > .overflow-hidden {
+  --ke-timeline-card-width: 9rem;
+
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto
+    calc(4.75rem + var(--ke-timeline-card-width) * 47 / 36);
+
+  @media (width >= 64rem) {
+    --ke-timeline-card-width: 10.5rem;
+  }
+}
+
 #main-container
   :where(
     a[href^='/category/'].bg-secondary-base,
