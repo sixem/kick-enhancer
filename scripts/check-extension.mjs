@@ -135,10 +135,128 @@ export async function checkExtension(target, pageCode, contentCode) {
     assert.equal(saved.ui.showHiddenViewerCounts, false)
     assert.equal(saved.ui.classicKick, true)
     assert.equal(document.querySelectorAll('script').length, 0)
+
+    // KICK can reuse a channel toolbar across clip and replay routes.
+    host.history.pushState(
+      null,
+      '',
+      '/example/videos/01234567-89ab-cdef-0123-456789abcdef',
+    )
+    const follow = document.createElement('button')
+    follow.dataset.testid = 'follow-button'
+    Object.defineProperty(follow, 'offsetHeight', { value: 48 })
+    document.body.append(follow)
+    const replay = await until(
+      () => find('[data-ke-direct-vod-download]'),
+      'VOD action',
+    )
+    assert.equal(replay.parentElement.previousElementSibling, follow)
+    assert.equal(
+      replay.parentElement.style.getPropertyValue('--ke-action-size'),
+      '48px',
+    )
+    host.history.pushState(null, '', '/example/clips/clip_fixture')
+    follow.append(document.createElement('span'))
+    await until(
+      () =>
+        find(
+          '[data-ke-direct-clip-download-host] [data-ke-direct-clip-download]',
+        ),
+      'standalone clip action',
+    )
+    assert.equal(replay.isConnected, false)
+    await checkRecovery(host, find)
     console.log(`  ✓ ${target} bundle passed the DOM and storage checks`)
   } finally {
     await browser.close()
   }
+}
+
+// With no jobs in memory, the manager must still expose saved progress.
+// Use metadata only and fail if the list tries to read a video segment.
+async function checkRecovery(host, find) {
+  const id = '01234567-89ab-cdef-0123-456789abcdef'
+  let removed = false
+  const directory = {
+    async *keys() {
+      if (!removed) yield id
+    },
+    async getDirectoryHandle() {
+      return directory
+    },
+    async getFileHandle(name) {
+      assert.equal(name, 'progress.json')
+      const file = new File(
+        [
+          JSON.stringify({
+            channel: 'example',
+            title: 'Recovery fixture',
+            quality: '720p',
+            from: '10',
+            to: '50',
+            completed: 2,
+            total: 4,
+            signature: 'a'.repeat(64),
+            segmentBytes: 2 * 1024 * 1024,
+          }),
+        ],
+        name,
+        { lastModified: modified },
+      )
+      return { getFile: async () => file }
+    },
+    async removeEntry(name) {
+      assert.equal(name, id)
+      removed = true
+    },
+  }
+  const modified = Date.now()
+  Object.defineProperties(host.navigator, {
+    storage: {
+      configurable: true,
+      value: { getDirectory: async () => directory },
+    },
+    locks: {
+      configurable: true,
+      value: { request: async (name, options, run) => run({ name }) },
+    },
+  })
+  find('[data-kick-enhancer=download-activity]').click()
+  const row = await until(
+    () => find('.ke-recovery article'),
+    'recovery after reload',
+  )
+  assert.match(row.textContent, /Recovery fixture/)
+  assert.match(row.textContent, /0:00:10 – 0:00:50/)
+  assert.match(row.querySelector('time').dateTime, /^\d{4}-\d{2}-\d{2}T/)
+  assert.equal(find('.ke-download-center .ke-modal__description'), null)
+  assert.match(row.textContent, /2\s*\/\s*4 segments/)
+  assert.match(row.textContent, /2\.0 MiB/)
+  assert.match(row.textContent, /Expires/)
+  const action = (label) =>
+    [...row.querySelectorAll('button')].find(
+      (button) => button.textContent === label,
+    )
+  assert.equal(action('Resume…').disabled, false)
+  action('Discard').click()
+  const keep = await until(() => action('Keep'), 'keep recovery')
+  keep.click()
+  await until(() => action('Resume…'), 'return to recovery actions')
+  assert.equal(removed, false)
+  action('Discard').click()
+  const confirm = await until(
+    () => action('Discard progress'),
+    'confirm discard',
+  )
+  assert.equal(removed, false)
+  confirm.click()
+  await until(
+    () => removed && !find('.ke-recovery article'),
+    'recovery cleanup',
+  )
+  const summary = find('.ke-recovery [role=status]')
+  assert.equal(summary.textContent, 'No interrupted downloads')
+  assert.doesNotMatch(find('.ke-recovery').textContent, /0 B/)
 }
 
 async function until(check, name) {

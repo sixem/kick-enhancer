@@ -27,6 +27,10 @@ export function openDownloadCenterForClip(
   return jobId
 }
 
+export function openDownloadCenterForVod(id: string, pageUrl: string) {
+  openDownloadCenter(downloadManager.inspectVod(id, pageUrl))
+}
+
 export function openDownloadCenter(focusedJobId?: string) {
   downloadManager.acknowledgeAttention()
   publish({

@@ -15,7 +15,7 @@ const USERSCRIPT_ICON = `data:image/png;base64,${readFileSync(
   'base64',
 )}`
 const USERSCRIPT_DESCRIPTION =
-  'Enhances KICK with viewer counts, stream uptime, content controls, and direct clip downloads.'
+  'Enhances KICK with viewer counts, stream uptime, content controls, and MP4 downloads for clips and VODs.'
 
 export default defineConfig(({ mode }) => {
   if (mode === 'extension' || mode === 'extension-page') {

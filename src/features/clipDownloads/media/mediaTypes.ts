@@ -33,7 +33,15 @@ export type DirectMp4Plan = Readonly<{
   url: string
 }>
 
+export type VodQuality = Readonly<{ label: string; bandwidth: number }>
+
+export type VodSource = Readonly<{
+  metadata: ClipMetadata
+  choices: readonly VodQuality[]
+  playlists: readonly string[]
+}>
 export type HlsTsPlan = Readonly<{
+  vod?: Readonly<{ source: VodSource; selected: number }>
   duration: number
   kind: 'hls-ts'
   playlistUrl: string
@@ -51,6 +59,7 @@ export type ClipInspection = Readonly<{
 }>
 
 export type MediaSummary = Readonly<{
+  estimatedBytes?: number
   duration?: number
   kind: MediaPlan['kind']
   logicalSegmentCount: number

@@ -5,6 +5,7 @@ import {
   createDefaultBasename,
   createMp4Filename,
   sanitizeBasename,
+  withRange,
 } from '../../../src/features/clipDownloads/manager/filename.ts'
 
 test('generates and sanitizes portable MP4 filenames', () => {
@@ -48,4 +49,13 @@ test('cleans fallback names and skips titles without usable text', () => {
     createDefaultBasename({ title: '...', clipId: 'clip_a' }),
     'clip_a',
   )
+})
+
+test('preserves timestamps even when a unicode title reaches the filesystem limit', () => {
+  const name = createMp4Filename(
+    withRange('🎥'.repeat(100), 3601, 7210),
+    'fallback',
+  )
+  assert.ok(name.endsWith('[1-00-01_2-00-10].mp4'))
+  assert.ok(Buffer.byteLength(name) <= 255)
 })

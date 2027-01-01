@@ -15,6 +15,7 @@ import {
   getDownloadPortal,
   watchDownloadPortal,
 } from '../integration/clipPopup'
+import { RecoveryPanel } from './RecoveryPanel'
 import { DownloadJobDetail } from './DownloadJobDetail'
 import {
   downloadManager,
@@ -28,7 +29,7 @@ import {
 
 const DOWNLOAD_COLUMNS: readonly ListViewColumn<DownloadJobSnapshot>[] = [
   {
-    header: 'Clip',
+    header: 'Video',
     id: 'clip',
     renderCell: (job) => (
       <div className="ke-download-queue__clip">
@@ -77,25 +78,21 @@ const DOWNLOAD_COLUMNS: readonly ListViewColumn<DownloadJobSnapshot>[] = [
     header: 'Size',
     id: 'size',
     renderCell: (job) =>
-      job.media?.sourceBytes ? formatBytes(job.media.sourceBytes) : 'Unknown',
+      job.media?.sourceBytes
+        ? formatBytes(job.media.sourceBytes)
+        : job.media?.estimatedBytes
+          ? `≈${formatBytes(job.media.estimatedBytes)}`
+          : 'Unknown',
     width: '6.5rem',
   },
 ]
 
 function clearInactiveDownloads() {
   downloadManager.clearInactive()
-  closeDownloadCenterIfEmpty()
 }
 
 function removeDownload(jobId: string) {
   downloadManager.remove(jobId)
-  closeDownloadCenterIfEmpty()
-}
-
-function closeDownloadCenterIfEmpty() {
-  if (downloadManager.getSnapshot().jobs.length === 0) {
-    minimizeDownloadCenter()
-  }
 }
 
 export function DownloadCenter() {
@@ -127,12 +124,6 @@ export function DownloadCenter() {
     jobs.find(({ id }) => id === center.focusedJobId) ?? jobs.at(-1)
 
   useEffect(() => {
-    if (center.open && !focusedJob) {
-      minimizeDownloadCenter()
-    }
-  }, [center.open, focusedJob])
-
-  useEffect(() => {
     if (center.open && focusedJob && focusedJob.id !== center.focusedJobId) {
       focusDownloadJob(focusedJob.id)
     }
@@ -144,6 +135,7 @@ export function DownloadCenter() {
     }
   }, [center.focusedJobId, center.open])
 
+  const tab = !focusedJob && activeTab === 'selected' ? 'recovery' : activeTab
   const hasInactive = jobs.some((job) =>
     ['cancelled', 'completed', 'failed', 'ready'].includes(job.status),
   )
@@ -152,12 +144,18 @@ export function DownloadCenter() {
     <Modal
       className="ke-workspace-modal ke-download-center"
       closeLabel="Close Download Manager"
-      description="Clips save as MP4 files using your browser’s download settings."
+      description={
+        jobs.some((job) => job.status === 'active' || job.status === 'queued')
+          ? 'Closing this tab stops active downloads.'
+          : undefined
+      }
       footer={
         <>
-          <Button disabled={!hasInactive} onClick={clearInactiveDownloads}>
-            Clear inactive
-          </Button>
+          {tab !== 'recovery' && (
+            <Button disabled={!hasInactive} onClick={clearInactiveDownloads}>
+              Clear inactive
+            </Button>
+          )}
           <Button
             className="ke-button--primary"
             onClick={minimizeDownloadCenter}
@@ -182,14 +180,14 @@ export function DownloadCenter() {
               <DownloadJobDetail job={focusedJob} onRemove={removeDownload} />
             ) : (
               <div className="ke-download-center__placeholder">
-                No clip selected.
+                No video selected.
               </div>
             ),
             contentClassName: 'ke-download-center__selected-panel',
             disabled: !focusedJob,
             id: 'selected',
             label: 'Selected',
-            panelAriaLabel: 'Selected clip download details',
+            panelAriaLabel: 'Selected download details',
           },
           {
             content: (
@@ -212,10 +210,25 @@ export function DownloadCenter() {
                 ) : null}
               </span>
             ),
-            panelAriaLabel: 'Clip download queue and history',
+            panelAriaLabel: 'Download queue and history',
+          },
+          {
+            id: 'recovery',
+            label: 'Recovery',
+            panelAriaLabel: 'Interrupted VOD downloads',
+            content:
+              center.open && tab === 'recovery' ? (
+                <RecoveryPanel
+                  jobs={jobs}
+                  onReview={(id) => {
+                    focusDownloadJob(id)
+                    setActiveTab('selected')
+                  }}
+                />
+              ) : null,
           },
         ]}
-        value={activeTab}
+        value={tab}
       />
     </Modal>
   )
@@ -232,11 +245,11 @@ function DownloadQueue({
 }>) {
   return (
     <ListView
-      ariaLabel="Clip downloads"
+      ariaLabel="Video downloads"
       ariaLive="polite"
       className="ke-download-queue"
       columns={DOWNLOAD_COLUMNS}
-      emptyContent={null}
+      emptyContent="No downloads"
       getItemKey={(job) => job.id}
       getRowAriaLabel={(job) =>
         `View ${job.title ?? job.clipId}, ${formatStatus(job)}`

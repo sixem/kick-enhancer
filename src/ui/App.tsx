@@ -1,7 +1,7 @@
 import { render } from 'preact'
 import { useState } from 'preact/hooks'
 
-import { observeOutsideSubtrees } from '../dom/observeOutsideSubtrees'
+import { observePage } from '../dom/observePage'
 
 import icon from '../assets/icon.png?inline'
 import {
@@ -25,11 +25,11 @@ export function App() {
 
   return (
     <>
-      {downloadActivity.visible ? (
+      {downloadActivity.visible || settings.ui.showClipDownloadButtons ? (
         <button
           aria-label={
             downloadActivity.attention
-              ? 'Open Download Manager; a download needs attention'
+              ? 'Open Download Manager, download needs attention'
               : 'Open Download Manager'
           }
           class={`kick-enhancer-button kick-enhancer-download-button${
@@ -149,10 +149,9 @@ export function startTopNavButton(): Dispose {
   window.addEventListener('resize', scheduleMount)
   window.addEventListener('load', scheduleMount)
   document.addEventListener('visibilitychange', scheduleMount)
-  const stopDomObserver = observeOutsideSubtrees(
+  const stopDomObserver = observePage(
     document.documentElement,
-    ['channel-chatroom'],
-    { childList: true, attributes: true, attributeFilter: ['data-state'] },
+    { attributeFilter: ['data-state'] },
     (records) => {
       if (
         waitingForActions ||

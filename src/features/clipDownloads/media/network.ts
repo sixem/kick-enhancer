@@ -25,6 +25,7 @@ export async function readResponseBytes(
   maximumBytes: number,
   expectedBytes?: number,
   onChunk?: (length: number) => void,
+  reuse?: Uint8Array,
 ) {
   const reader = response.body?.getReader()
 
@@ -38,9 +39,10 @@ export async function readResponseBytes(
   // Exact byte ranges can be filled directly without copying an entire
   // video segment a second time after the response finishes.
   const buffer =
-    expectedBytes !== undefined && expectedBytes <= maximumBytes
+    reuse?.subarray(0, Math.min(maximumBytes, expectedBytes ?? maximumBytes)) ??
+    (expectedBytes !== undefined && expectedBytes <= maximumBytes
       ? new Uint8Array(expectedBytes)
-      : undefined
+      : undefined)
   const chunks = []
   let receivedBytes = 0
 
@@ -77,7 +79,7 @@ export async function readResponseBytes(
     )
   }
 
-  if (buffer) return buffer
+  if (buffer) return buffer.subarray(0, receivedBytes)
 
   const bytes = new Uint8Array(receivedBytes)
   let offset = 0

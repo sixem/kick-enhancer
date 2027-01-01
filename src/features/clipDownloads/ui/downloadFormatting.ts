@@ -1,15 +1,37 @@
+import { formatTimestamp, parseVodTime } from '../vodPage.ts'
 import { estimateDownloadTransfer } from './downloadProgress.ts'
 import type { DownloadJobSnapshot } from '../manager/downloadManager.ts'
 
+export { formatTimestamp }
+
+export function formatRangeError(from: string, to: string, duration: number) {
+  const start = parseVodTime(from, 0)
+  const end = parseVodTime(to, duration)
+  if (!Number.isFinite(start) || !Number.isFinite(end))
+    return 'Use h:mm:ss, m:ss or seconds.'
+  if (start >= duration || end > Math.ceil(duration))
+    return `VOD ends at ${formatTimestamp(duration)}.`
+  return 'End must be after start.'
+}
+
+export function formatSavedRange(from: string, to: string) {
+  if (!from.trim() && !to.trim()) return 'Full VOD'
+  const start = parseVodTime(from, 0)
+  const end = parseVodTime(to, Infinity)
+  if (!Number.isFinite(start) || !(start < end)) return 'Invalid range'
+  return `${formatTimestamp(start)} – ${Number.isFinite(end) ? formatTimestamp(end) : 'end'}`
+}
+
 export function formatStatus(job: DownloadJobSnapshot) {
   const labels: Record<DownloadJobSnapshot['status'], string> = {
-    active: formatPhase(job.phase),
+    active: job.paused ? 'Paused' : formatPhase(job.phase),
+    choosing: 'Choosing file',
     cancelled: 'Cancelled',
     completed: 'Completed',
     failed: 'Failed',
     inspecting: 'Inspecting',
     queued: job.queuePosition ? `Queued ${job.queuePosition}` : 'Queued',
-    ready: 'Ready',
+    ready: job.vod?.recovery?.saved && !job.vod.changed ? 'Resumable' : 'Ready',
   }
 
   return labels[job.status]
@@ -18,6 +40,7 @@ export function formatStatus(job: DownloadJobSnapshot) {
 export function formatPhase(phase: DownloadJobSnapshot['phase']) {
   const labels = {
     fetching: 'Downloading',
+    finalizing: 'Finishing file',
     inspecting: 'Inspecting',
     transmuxing: 'Converting to MP4',
     writing: 'Writing MP4',
@@ -28,6 +51,11 @@ export function formatPhase(phase: DownloadJobSnapshot['phase']) {
 
 export function formatFetchingStatus(job: DownloadJobSnapshot, now: number) {
   const segmentCount = job.media?.logicalSegmentCount
+  const saved = job.vod?.recovery?.saved?.completed ?? 0
+  if (saved > job.completedSegments)
+    return `Restoring saved segments (${job.completedSegments}/${saved})`
+  const restored = job.restoredSegments ?? 0
+  const downloaded = job.completedSegments - restored
   const label =
     segmentCount && segmentCount > 1
       ? `Segment ${Math.min(
@@ -37,7 +65,10 @@ export function formatFetchingStatus(job: DownloadJobSnapshot, now: number) {
       : 'Downloading'
   const estimate = estimateDownloadTransfer(
     job.fetchedBytes,
-    job.media?.sourceBytes,
+    job.media?.sourceBytes ??
+      (job.isVod && downloaded > 0 && segmentCount
+        ? (job.fetchedBytes * (segmentCount - restored)) / downloaded
+        : job.media?.estimatedBytes),
     job.startedAt,
     now,
   )
@@ -94,6 +125,7 @@ export function formatDuration(duration: number | undefined) {
   }
 
   const seconds = Math.round(duration)
+  if (seconds >= 3600) return formatTimestamp(seconds)
   const minutes = Math.floor(seconds / 60)
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`
 }

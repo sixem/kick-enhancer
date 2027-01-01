@@ -1,26 +1,29 @@
 <div align="center">
   <img width="128" src="logo.png" alt="KICK Enhancer logo" />
   <h1>KICK Enhancer</h1>
-  <p>KICK Enhancer makes KICK cleaner and puts useful viewing information back in sight.</p>
+  <p>Player preferences, chat tools and MP4 downloads for KICK.</p>
 </div>
 
 ## Features
 
-- Unhide viewer counts that **KICK** hides.
-- Show stream uptime on cards, in the sidebar and in channel previews.
-- Enable **Remember sidebar state** under **Visibility** to keep the sidebar expanded or collapsed across reloads.
-- Remove unwanted discovery sections, including recommended channels and channels you might "like".
-- Hide live gambling streams from followed channels.
-- Hide auto-playing front page streams to avoid bloat and noise.
+- Show hidden viewer counts and stream uptime on cards, in the sidebar and in channel previews.
+- Remember volume, playback speed, quality and theater mode across channels. Settings sync across tabs.
+- Remember the sidebar state, hide recommendations and filter gambling streams from followed channels.
+- Hide the autoplaying homepage carousel and chat leaderboard.
 - Switch to **Classic KICK** or disable background gradients in the modern layout.
-- Customizable chat settings (size, spacing, weight, fonts etc.).
-- Chat statistics (messages per minute, active chatters, socket latency etc.)
-- Optionally keep recently deleted chat messages visible.
-- A download manager for downloading clips directly _without_ watermark.
+- Adjust chat fonts, spacing and dividers. Optionally keep deleted messages visible.
+- Track message rate, active chatters and chat latency.
+- Download watermark-free clips and full or partial public VODs as MP4 files.
 
-## Download a clip
+## Downloads
 
-Use the download icon on a clip card or the KICK Enhancer button beside Kick’s download button in the clip popup. With chat collapsed, look beside **Chat**. On a standalone clip page, the button is beside **Follow**. Edit the file name if needed, then choose **Download MP4**. Your browser handles the save location. You can hide the manager while a clip is processing. Keep the tab open until the browser starts the download.
+**Clips** — Use the download icon on a card or **K+** in the clip popup. On standalone clip pages, **K+** sits beside **Follow**.
+
+**VODs** — On a finished public replay, use **K+** beside **Follow**. Leave both times blank for the full replay, enter a range or select **Use current** at either end. The preview and suggested filename reflect the complete video segments in the MP4.
+
+**Recovery** — With **Resume after reload** enabled, interrupted VODs appear under **Download Manager → Recovery** for 24 hours after the last saved segment. Cancel or **Discard progress** clears the saved segments.
+
+Chrome writes directly to disk. Browsers without a save picker need temporary space for the MP4. The recovery cache can take about as much space as the MP4.
 
 ## Installation
 

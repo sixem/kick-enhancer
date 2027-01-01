@@ -1,4 +1,4 @@
-export const SETTINGS_VERSION = 8
+export const SETTINGS_VERSION = 9
 
 export const CHAT_FONT_FAMILIES = [
   'arial',
@@ -17,7 +17,22 @@ export const CHAT_FONT_WEIGHTS = [
 
 export type ChatFontWeight = (typeof CHAT_FONT_WEIGHTS)[number]
 
+export type PlayerSettings = Readonly<{
+  volume: number | null
+  speed: number | null
+  quality: string | null
+  theater: boolean | null
+}>
+
+export function parseQuality(value: unknown) {
+  return typeof value === 'string' &&
+    /^(?:Auto|Source|[1-9]\d{1,3}p(?:\d{1,3})?)$/.test(value)
+    ? value
+    : null
+}
+
 export type Settings = Readonly<{
+  player: PlayerSettings
   chat: Readonly<{
     deletedMessageCacheSize: number
     fontFamily: ChatFontFamily | null
@@ -70,6 +85,7 @@ export const CHAT_MESSAGE_SPACING_MAX = 12
 export const CHAT_MESSAGE_SPACING_MIN = 0
 
 export const DEFAULT_SETTINGS: Settings = {
+  player: { volume: null, speed: null, quality: null, theater: null },
   chat: {
     deletedMessageCacheSize: CHAT_DELETED_MESSAGE_CACHE_SIZE_DEFAULT,
     fontFamily: null,
@@ -102,10 +118,27 @@ export function parseSettings(value: unknown): Settings {
     return DEFAULT_SETTINGS
   }
 
+  const player = isRecord(value.player) ? value.player : {}
   const chat = isRecord(value.chat) ? value.chat : {}
   const ui = isRecord(value.ui) ? value.ui : {}
 
   return {
+    player: {
+      volume:
+        typeof player.volume === 'number' &&
+        player.volume >= 0 &&
+        player.volume <= 1
+          ? player.volume
+          : null,
+      speed:
+        typeof player.speed === 'number' &&
+        player.speed >= 0.25 &&
+        player.speed <= 4
+          ? player.speed
+          : null,
+      quality: parseQuality(player.quality),
+      theater: typeof player.theater === 'boolean' ? player.theater : null,
+    },
     chat: {
       deletedMessageCacheSize: normalizeDeletedMessageCacheSize(
         chat.deletedMessageCacheSize,
@@ -215,6 +248,7 @@ export function normalizeChatValue(value: unknown, min: number, max: number) {
 
 function hasRecognizedSetting(value: Record<string, unknown>) {
   return (
+    hasRecognizedSectionValue(value.player, DEFAULT_SETTINGS.player) ||
     hasRecognizedSectionValue(value.chat, DEFAULT_SETTINGS.chat) ||
     hasRecognizedSectionValue(value.ui, DEFAULT_SETTINGS.ui)
   )

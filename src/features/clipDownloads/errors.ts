@@ -17,6 +17,13 @@ export class ClipDownloadError extends Error {
   }
 }
 
+// Userscript managers can return exceptions from a different Window.
+export function errorName(error: unknown) {
+  return typeof error === 'object' && error !== null && 'name' in error
+    ? error.name
+    : undefined
+}
+
 export function toDisplayError(error: unknown) {
   if (error instanceof ClipDownloadError) {
     return {
@@ -34,6 +41,6 @@ export function toDisplayError(error: unknown) {
 
   return {
     code: 'media-request',
-    message: 'The clip download could not be completed.',
+    message: 'The download could not be completed.',
   } as const
 }

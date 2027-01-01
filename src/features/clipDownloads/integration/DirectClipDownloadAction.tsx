@@ -5,16 +5,20 @@ import { DownloadIcon } from '../../../icons'
 import { activateClipDownload, type ClipSelectionHandler } from '../clipCards'
 
 type DirectClipDownloadActionProps = Readonly<{
+  isVod?: boolean
   clipId: string
   onSelectClip: ClipSelectionHandler
 }>
 
 export function DirectClipDownloadAction({
   clipId,
+  isVod = false,
   onSelectClip,
 }: DirectClipDownloadActionProps) {
   const tooltipId = useId()
-  const label = 'Download clip as MP4 (KICK Enhancer)'
+  const label = isVod
+    ? 'Download VOD as MP4 (KICK Enhancer)'
+    : 'Download clip as MP4 (KICK Enhancer)'
 
   return (
     <>
@@ -22,7 +26,8 @@ export function DirectClipDownloadAction({
         aria-describedby={tooltipId}
         aria-label={label}
         className="ke-direct-clip-download-action"
-        data-ke-direct-clip-download
+        data-ke-direct-clip-download={isVod ? undefined : ''}
+        data-ke-direct-vod-download={isVod ? '' : undefined}
         onClick={(event) => activateClipDownload(event, clipId, onSelectClip)}
         type="button"
       >

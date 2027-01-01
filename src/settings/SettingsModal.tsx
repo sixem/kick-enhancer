@@ -56,7 +56,7 @@ export function SettingsModal({
   const showImportError = () =>
     showMessage(
       'Could not import settings',
-      'Choose a valid KICK Enhancer settings JSON file and try again.',
+      'Expected a KICK Enhancer settings file (.json).',
     )
 
   const showImportConfirmation = (
@@ -66,8 +66,8 @@ export function SettingsModal({
     setDialog({
       confirmLabel: 'Import settings',
       description: compatibilityWarning
-        ? 'Some values are missing, unknown, or invalid. Compatible settings will be imported and unsupported values will use current defaults.'
-        : 'This will replace every current setting with the values from this file.',
+        ? 'Import replaces all settings. Missing or invalid values revert to defaults.'
+        : 'This replaces all settings across KICK tabs.',
       onCancel: closeDialog,
       onConfirm: () => {
         void replaceSettings(importedSettings)
@@ -83,8 +83,7 @@ export function SettingsModal({
     setDialog({
       confirmLabel: 'Reset settings',
       confirmTone: 'danger',
-      description:
-        'This restores every KICK Enhancer setting to its default value.',
+      description: 'This also clears player preferences across KICK tabs.',
       onCancel: closeDialog,
       onConfirm: () => {
         void resetSettings()
@@ -97,7 +96,6 @@ export function SettingsModal({
   return (
     <Modal
       className="ke-workspace-modal ke-settings-modal"
-      description="Customize how KICK behaves and looks."
       dismissDisabled={dialogOpen}
       footer={
         <>

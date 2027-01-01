@@ -36,6 +36,7 @@ export function observeOutsideSubtrees(
   const observer = createObserver((records) => {
     if (stopped) return
 
+    let siblingsChanged = false
     const topologyChanged = records.some((record) => {
       if (record.type === 'attributes') {
         const target = record.target as Element
@@ -44,11 +45,17 @@ export function observeOutsideSubtrees(
           (excluded.has(target) || ids.has(target.id))
         )
       }
-      return (
-        record.type === 'childList' &&
-        (boundaries.has(record.target as Element) ||
-          [...record.addedNodes].some(containsExcludedElement))
-      )
+      if (record.type !== 'childList') return false
+      if (boundaries.has(record.target as Element)) {
+        siblingsChanged = true
+        for (const node of record.removedNodes) {
+          if (boundaries.has(node as Element) || excluded.has(node as Element))
+            return true
+        }
+      }
+      for (const node of record.addedNodes)
+        if (containsExcludedElement(node)) return true
+      return false
     })
 
     // Filter before rebinding: removed exclusion roots may no longer have the
@@ -85,7 +92,9 @@ export function observeOutsideSubtrees(
         : options.characterData
     })
 
-    if (topologyChanged) bind()
+    // A sibling (often a tooltip or portal) needs fresh subscriptions,
+    // but cannot change the known boundaries unless it contains an exclusion.
+    if (topologyChanged || siblingsChanged) bind(topologyChanged)
     if (relevant.length > 0) callback(relevant)
   })
 
@@ -100,23 +109,24 @@ export function observeOutsideSubtrees(
     )
   }
 
-  function bind() {
+  function bind(discover = true) {
     observer.disconnect()
-    boundaries.clear()
-    excluded.clear()
-    for (const element of [root, ...root.querySelectorAll(selector)]) {
-      if (!ids.has(element.id)) continue
-      excluded.add(element)
-      for (
-        let parent = element.parentElement;
-        parent && root.contains(parent);
-        parent = parent.parentElement
-      ) {
-        boundaries.add(parent)
-        if (parent === root) break
+    if (discover) {
+      boundaries.clear()
+      excluded.clear()
+      for (const element of [root, ...root.querySelectorAll(selector)]) {
+        if (!ids.has(element.id)) continue
+        excluded.add(element)
+        for (
+          let parent = element.parentElement;
+          parent && root.contains(parent);
+          parent = parent.parentElement
+        ) {
+          boundaries.add(parent)
+          if (parent === root) break
+        }
       }
     }
-
     const observeBranch = (element: Element) => {
       if (excluded.has(element)) {
         observer.observe(element, { attributes: true, attributeFilter: ['id'] })

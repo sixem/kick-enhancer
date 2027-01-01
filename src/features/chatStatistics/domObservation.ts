@@ -1,4 +1,5 @@
 import { observeOutsideSubtrees } from '../../dom/observeOutsideSubtrees.ts'
+import { observePage } from '../../dom/observePage.ts'
 import { type Dispose } from '../../lifecycle.ts'
 
 const CHATROOM_SELECTOR = '#channel-chatroom'
@@ -34,7 +35,11 @@ export function observeChatStatisticsDom(
       stopSurfaces.push(
         observeOutsideSubtrees(
           chatroom,
-          ['chatroom-messages'],
+          [
+            'chatroom-messages',
+            'kick-enhancer-chat-statistics-title',
+            'kick-enhancer-chat-statistics-panel',
+          ],
           {
             attributes: true,
             attributeFilter: [
@@ -64,10 +69,9 @@ export function observeChatStatisticsDom(
     }
   }
 
-  const stopDiscovery = observeOutsideSubtrees(
+  const stopDiscovery = observePage(
     ownerDocument.documentElement,
-    ['channel-chatroom'],
-    { childList: true, attributes: true, attributeFilter: ['id'] },
+    { attributeFilter: ['id'] },
     (records) => {
       const changed =
         chatrooms.some(

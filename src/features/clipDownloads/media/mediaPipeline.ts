@@ -11,7 +11,14 @@ import {
   readResponseBytes,
   validateFinalMediaUrl,
 } from './network.ts'
-import { findVideoStart } from './tsProbe.ts'
+import { fetchVodSegment } from './vod.ts'
+import {
+  findVideoStart,
+  hasCompleteTransportPackets,
+  inspectTransportStream,
+  vodFragments,
+} from './tsProbe.ts'
+import type { SegmentCache } from '../manager/vodRecovery'
 import type { OutputSink } from '../manager/outputSinks'
 import type { TransmuxedFragment } from './workerClient'
 
@@ -19,6 +26,7 @@ const WORKER_INPUT_CHUNK_BYTES = 256 * 1024
 
 export type DownloadProgress = Readonly<{
   completedSegments: number
+  restoredSegments?: number
   fetchedBytes: number
   phase: 'fetching' | 'transmuxing' | 'writing'
   processedBytes: number
@@ -26,6 +34,8 @@ export type DownloadProgress = Readonly<{
 }>
 
 type DownloadMediaOptions = Readonly<{
+  cache?: SegmentCache
+  waitIfPaused?: () => Promise<void>
   createWorker: () => TransmuxWorker
   fetchImplementation?: FetchImplementation
   onProgress?: (progress: DownloadProgress) => void
@@ -42,7 +52,9 @@ export async function downloadMediaPlan(
   sink: OutputSink,
   signal: AbortSignal,
   {
+    cache,
     createWorker,
+    waitIfPaused,
     fetchImplementation = fetch,
     onProgress = () => undefined,
   }: DownloadMediaOptions,
@@ -61,6 +73,7 @@ export async function downloadMediaPlan(
 
   const worker = createWorker()
   let completedSegments = 0
+  let restoredSegments = 0
   let fetchedBytes = 0
   let processedBytes = 0
   let writtenBytes = 0
@@ -72,6 +85,7 @@ export async function downloadMediaPlan(
   function report(phase: DownloadProgress['phase']) {
     onProgress({
       completedSegments,
+      ...(restoredSegments ? { restoredSegments } : {}),
       fetchedBytes,
       phase,
       processedBytes,
@@ -86,9 +100,15 @@ export async function downloadMediaPlan(
     assertNotAborted(signal)
     processedBytes += pendingBytes
     report('writing')
-    if (fragment.initSegment) await sink.write(fragment.initSegment)
+    if (fragment.initSegment) {
+      await sink.write(fragment.initSegment)
+      assertNotAborted(signal)
+    }
     await sink.write(fragment.data)
-    writtenBytes += pendingBytes
+    writtenBytes +=
+      plan.kind === 'hls-ts' && plan.vod
+        ? fragment.data.byteLength + (fragment.initSegment?.byteLength ?? 0)
+        : pendingBytes
     completedSegments += pendingCount
     pendingBytes = 0
     pendingCount = 0
@@ -96,8 +116,48 @@ export async function downloadMediaPlan(
   }
 
   try {
+    // Reuse one input buffer. Each worker push and file write settles
+    // before we allow another segment to overwrite its bytes.
+    const buffer = plan.vod
+      ? new Uint8Array(MAX_FRAGMENT_INPUT_BYTES)
+      : undefined
     for (const segment of plan.segments) {
       assertNotAborted(signal)
+      if (buffer) {
+        await waitIfPaused?.()
+        assertNotAborted(signal)
+        // Replay saved input through the same worker in order. This rebuilds
+        // one MP4 timeline, including the muxer's audio and timestamp state.
+        const index = completedSegments
+        const cached = await cache?.read(index, buffer)
+        const saved =
+          cached && hasCompleteTransportPackets(cached) ? cached : undefined
+        assertNotAborted(signal)
+        const bytes =
+          saved ??
+          (await fetchVodSegment(
+            segment.url,
+            signal,
+            fetchImplementation,
+            buffer,
+          ))
+        if (saved) restoredSegments++
+        else fetchedBytes += bytes.byteLength
+        report('fetching')
+        inspectTransportStream(bytes)
+        for (const group of vodFragments(bytes)) {
+          assertNotAborted(signal)
+          pendingBytes = group.byteLength
+          pendingCount =
+            group.byteOffset + group.byteLength === bytes.byteLength ? 1 : 0
+          await pushBoundedChunks(group, worker, signal)
+          await flushFragment()
+        }
+        assertNotAborted(signal)
+        if (!saved) await cache?.save(index, bytes)
+        hasKeyframe = true
+        continue
+      }
       const bytes = await fetchSegment(
         segment,
         signal,
@@ -131,7 +191,7 @@ export async function downloadMediaPlan(
         'The clip contains no decodable video keyframe.',
       )
     }
-    await flushFragment()
+    if (pendingCount) await flushFragment()
   } finally {
     worker.terminate()
   }
