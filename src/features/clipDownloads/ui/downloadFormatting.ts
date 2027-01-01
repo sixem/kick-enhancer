@@ -24,7 +24,11 @@ export function formatSavedRange(from: string, to: string) {
 
 export function formatStatus(job: DownloadJobSnapshot) {
   const labels: Record<DownloadJobSnapshot['status'], string> = {
-    active: job.paused ? 'Paused' : formatPhase(job.phase),
+    active: job.retrying
+      ? 'Retrying'
+      : job.paused
+        ? 'Paused'
+        : formatPhase(job.phase),
     choosing: 'Choosing file',
     cancelled: 'Cancelled',
     completed: 'Completed',

@@ -52,6 +52,22 @@ test('coordinates fallback polling and route cancellation', async (t) => {
   acquisition.stop()
 })
 
+test('suspending channel lookups aborts stale requests and accepts new targets on resume', (t) => {
+  const { requests } = installBrowserEnvironment(t)
+  const acquisition = new ViewerCountAcquisition({
+    onData() {},
+    store: new ViewerCountStore(),
+  })
+  acquisition.start()
+  acquisition.syncTargets(new Set(['first']), 'first')
+  acquisition.pauseDetails()
+  assert.equal(requests[0].signal.aborted, true)
+  acquisition.syncTargets(new Set(['second']), 'second')
+  assert.equal(requests.length, 2)
+  assert.equal(requests[1].url, 'https://kick.com/api/v2/channels/second')
+  acquisition.stop()
+})
+
 function installBrowserEnvironment(t) {
   t.mock.timers.enable({
     apis: ['Date', 'setInterval', 'setTimeout'],

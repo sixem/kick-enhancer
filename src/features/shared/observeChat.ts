@@ -1,8 +1,19 @@
-import { observeOutsideSubtrees } from '../../dom/observeOutsideSubtrees.ts'
+import {
+  sharedObserver,
+  type MutationListener,
+} from '../../dom/sharedObserver.ts'
+import {
+  CHATROOM_ID,
+  CHATROOM_SELECTOR,
+  MESSAGES_ID,
+} from '../../dom/kickSelectors.ts'
+import {
+  observeOutsideSubtrees,
+  type ObserverFactory,
+} from '../../dom/observeOutsideSubtrees.ts'
 import { observePage } from '../../dom/observePage.ts'
 import { type Dispose } from '../../lifecycle.ts'
 
-const CHATROOM_SELECTOR = '#channel-chatroom'
 const VISIBILITY_ATTRIBUTES = [
   'aria-hidden',
   'class',
@@ -13,12 +24,34 @@ const VISIBILITY_ATTRIBUTES = [
   'style',
 ]
 
-export function observeChatStatisticsDom(
-  callback: (records: readonly MutationRecord[]) => void,
+const subscribe = sharedObserver<Document>(observeSurfaces)
+
+export function observeChatDom(
+  notify: MutationListener,
   ownerDocument: Document = document,
-  createObserver: (callback: MutationCallback) => MutationObserver = (
-    listener,
-  ) => new MutationObserver(listener),
+  createObserver?: ObserverFactory,
+) {
+  return subscribe(ownerDocument, { notify }, createObserver)
+}
+
+function containsChatroom(nodes: NodeList) {
+  for (const node of nodes) {
+    if (node.nodeType !== 1) continue
+    const element = node as Element
+    if (
+      element.id === CHATROOM_ID ||
+      (element.childElementCount && element.querySelector(CHATROOM_SELECTOR))
+    )
+      return true
+  }
+  return false
+}
+
+function observeSurfaces(
+  ownerDocument: Document,
+  callback: MutationListener,
+  createObserver: ObserverFactory = (listener) =>
+    new MutationObserver(listener),
 ): Dispose {
   let chatrooms: Element[] = []
   let stopSurfaces: Dispose[] = []
@@ -36,7 +69,7 @@ export function observeChatStatisticsDom(
         observeOutsideSubtrees(
           chatroom,
           [
-            'chatroom-messages',
+            MESSAGES_ID,
             'kick-enhancer-chat-statistics-title',
             'kick-enhancer-chat-statistics-panel',
           ],
@@ -75,17 +108,15 @@ export function observeChatStatisticsDom(
     (records) => {
       const changed =
         chatrooms.some(
-          (room) => !room.isConnected || room.id !== 'channel-chatroom',
+          (room) => !room.isConnected || room.id !== CHATROOM_ID,
         ) ||
         records.some((record) => {
           if (record.type === 'attributes') {
             return (record.target as Element).matches(CHATROOM_SELECTOR)
           }
-          return [...record.addedNodes, ...record.removedNodes].some(
-            (node) =>
-              node.nodeType === 1 &&
-              ((node as Element).matches(CHATROOM_SELECTOR) ||
-                (node as Element).querySelector(CHATROOM_SELECTOR)),
+          return (
+            containsChatroom(record.addedNodes) ||
+            containsChatroom(record.removedNodes)
           )
         })
       if (changed) {

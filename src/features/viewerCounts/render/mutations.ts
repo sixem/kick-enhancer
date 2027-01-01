@@ -1,12 +1,17 @@
+import {
+  SIDEBAR_SELECTOR,
+  STREAM_CARD_SELECTOR,
+  VOD_CARD_SELECTOR,
+} from '../../../dom/kickSelectors.ts'
 import { RENDER_ELEMENT_SELECTOR } from './selectors.ts'
 
 // Include archived VOD cards here so a live marker appearing or disappearing
 // can change whether the card is a viewer-count target.
 const SURFACES = [
-  '#sidebar-wrapper',
+  SIDEBAR_SELECTOR,
   '#channel-content',
-  '[data-testid="livestream-results-card"]',
-  '[data-testid="vods-card"]',
+  STREAM_CARD_SELECTOR,
+  VOD_CARD_SELECTOR,
   '[data-testid="livestream-title"]',
   '[data-testid="viewer-count"]',
   '[data-testid="sub-button"]',

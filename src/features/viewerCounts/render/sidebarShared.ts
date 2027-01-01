@@ -1,3 +1,4 @@
+import { SIDEBAR_SELECTOR } from '../../../dom/kickSelectors.ts'
 import { getCollapsedState } from '../../sidebarDom.ts'
 import {
   RENDER_ELEMENT_SELECTOR,
@@ -37,7 +38,7 @@ export function findSidebarTooltip(
       ) ??
       describedElement?.closest<HTMLElement>('[role="tooltip"]')
 
-    if (tooltip && !tooltip.closest('#sidebar-wrapper')) {
+    if (tooltip && !tooltip.closest(SIDEBAR_SELECTOR)) {
       return tooltip
     }
   }
@@ -51,7 +52,7 @@ export function findSidebarTooltip(
       element.closest<HTMLElement>('[data-radix-popper-content-wrapper]') ??
       element
 
-    if (!candidate.closest('#sidebar-wrapper')) {
+    if (!candidate.closest(SIDEBAR_SELECTOR)) {
       candidates.add(candidate)
     }
   }

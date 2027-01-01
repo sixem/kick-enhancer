@@ -1,8 +1,13 @@
+import {
+  MESSAGES_SELECTOR as CHATROOM_MESSAGES_SELECTOR,
+  SIDEBAR_SELECTOR,
+} from '../../dom/kickSelectors.ts'
+import { isPagePaused, whilePageActive } from '../../dom/pageActivity'
 import { unsafeWindow } from '$'
 
 import { observePage } from '../../dom/observePage'
 import { onDocumentElementReady } from '../../dom/onDocumentElementReady'
-import { type Dispose } from '../../lifecycle'
+import { singleInstance, type Dispose } from '../../lifecycle'
 import { observeSetting } from '../../settings/settings'
 import styles from './gamblingStreams.scss?inline'
 import { FOLLOWED_STREAMS_SELECTOR } from '../shared/following'
@@ -16,15 +21,13 @@ import { handleFollowedChannelsCapture } from './followedChannelsCapture'
 const STYLE_ID = 'kick-enhancer-hide-gambling-streams'
 const GAMBLING_SURFACE_SELECTOR = [
   FOLLOWED_STREAMS_SELECTOR,
-  '#sidebar-wrapper',
+  SIDEBAR_SELECTOR,
 ].join(', ')
-const CHATROOM_MESSAGES_SELECTOR = '#chatroom-messages'
 
 let gamblingStreamsHidden = false
 let featureActive = false
 let captureInitialized = false
 let sidebarScanFrame: number | undefined
-let stopActiveFeature: Dispose | undefined
 const followedGamblingChannels = new FollowedGamblingChannels()
 
 function applyGamblingStreamsVisibility(hidden: boolean) {
@@ -42,6 +45,7 @@ function updateSidebarRows() {
 
 function scheduleSidebarScan() {
   if (
+    isPagePaused() ||
     !featureActive ||
     !gamblingStreamsHidden ||
     sidebarScanFrame !== undefined
@@ -91,9 +95,8 @@ function mutationsTouchGamblingSurfaces(records: readonly MutationRecord[]) {
   return false
 }
 
-export function startGamblingStreamsVisibility(): Dispose {
+export const startGamblingStreamsVisibility = singleInstance(() => {
   initializeGamblingStreamsCapture()
-  stopActiveFeature?.()
   featureActive = true
   let cancelDocumentReady: Dispose | undefined
 
@@ -115,19 +118,28 @@ export function startGamblingStreamsVisibility(): Dispose {
 
     applyGamblingStreamsVisibility(true)
     stopDomObserver?.()
-    stopDomObserver = observePage(
-      document.documentElement,
-      {
-        attributeFilter: ['data-testid', 'data-variant', 'href'],
-        characterData: true,
-      },
-      (records) => {
-        if (gamblingStreamsHidden && mutationsTouchGamblingSurfaces(records)) {
-          scheduleSidebarScan()
-        }
-      },
-    )
-    scheduleSidebarScan()
+    stopDomObserver = whilePageActive(() => {
+      scheduleSidebarScan()
+      const disconnect = observePage(
+        document.documentElement,
+        {
+          attributeFilter: ['data-testid', 'data-variant', 'href'],
+          characterData: true,
+        },
+        (records) => {
+          if (
+            gamblingStreamsHidden &&
+            mutationsTouchGamblingSurfaces(records)
+          ) {
+            scheduleSidebarScan()
+          }
+        },
+      )
+      return () => {
+        disconnect()
+        cancelSidebarScan()
+      }
+    })
   }
 
   function requestVisibilityActivation() {
@@ -175,13 +187,7 @@ export function startGamblingStreamsVisibility(): Dispose {
     (settings) => settings.ui.hideGamblingStreams,
     setVisibility,
   )
-  let stopped = false
-  const stop = () => {
-    if (stopped) {
-      return
-    }
-
-    stopped = true
+  return () => {
     featureActive = false
     cancelVisibilityActivation()
     stopDomObserver?.()
@@ -191,15 +197,8 @@ export function startGamblingStreamsVisibility(): Dispose {
     gamblingStreamsHidden = false
     applyGamblingStreamsVisibility(false)
     updateSidebarRows()
-
-    if (stopActiveFeature === stop) {
-      stopActiveFeature = undefined
-    }
   }
-
-  stopActiveFeature = stop
-  return stop
-}
+})
 
 export function initializeGamblingStreamsCapture() {
   if (captureInitialized) {

@@ -1,6 +1,6 @@
 import { type Dispose } from '../lifecycle.ts'
 
-type ObserverFactory = (callback: MutationCallback) => MutationObserver
+export type ObserverFactory = (callback: MutationCallback) => MutationObserver
 
 // Exclusions use IDs so their appearance, replacement and renaming can be
 // tracked without observing high-volume attributes inside those subtrees.

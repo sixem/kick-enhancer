@@ -1,4 +1,5 @@
-export const LIVE_CHAT_MARKER_SELECTOR = '[data-testid="chat-input"]'
+export const LIVE_CHAT_MARKER_SELECTOR =
+  '[data-testid="chat-input"], #chatroom-footer [role="textbox"][contenteditable="true"]'
 
 export const CHAT_TOOLBAR_SELECTOR =
   '#chatroom-footer .ml-auto.flex:has(> button.ml-auto)'

@@ -1,3 +1,4 @@
+import { isObject } from '../../../validation.ts'
 import type { KickApiEndpoint } from '../../../integrations/kick/endpoints.ts'
 import { normalizeChannelSlug } from './slug.ts'
 import type {
@@ -76,7 +77,7 @@ function normalizeStream(
   value: unknown,
   capturedAt: number,
 ) {
-  if (!isRecord(value)) {
+  if (!isObject(value)) {
     return undefined
   }
 
@@ -100,12 +101,12 @@ function normalizeChannelDetails(
   source: ViewerCountSource,
   capturedAt: number,
 ) {
-  if (!isRecord(channel.livestream)) {
+  if (!isObject(channel.livestream)) {
     return undefined
   }
 
   const livestream = channel.livestream
-  const livestreamChannel = isRecord(livestream.channel)
+  const livestreamChannel = isObject(livestream.channel)
     ? livestream.channel
     : undefined
   const channelSlug =
@@ -165,7 +166,7 @@ function normalizeUserLivestream(
   source: ViewerCountSource,
   capturedAt: number,
 ) {
-  const channel = isRecord(livestream.channel) ? livestream.channel : undefined
+  const channel = isObject(livestream.channel) ? livestream.channel : undefined
   const channelSlug = normalizeChannelSlug(channel?.slug)
   const viewerCount =
     readCount(livestream.viewer_count) ?? readCount(livestream.viewers)
@@ -194,7 +195,7 @@ function normalizeRecommendation(
   source: ViewerCountSource,
   capturedAt: number,
 ) {
-  const channel = isRecord(livestream.channel) ? livestream.channel : undefined
+  const channel = isObject(livestream.channel) ? livestream.channel : undefined
   const channelSlug = normalizeChannelSlug(channel?.slug)
   const viewerCount = readCount(livestream.viewer_count)
   const startedAt = readStreamStartedAt(livestream)
@@ -231,7 +232,7 @@ function normalizeCurrentViewers(payload: unknown, capturedAt: number) {
 
   return payload
     .map((value) => {
-      if (!isRecord(value)) {
+      if (!isObject(value)) {
         return undefined
       }
 
@@ -268,7 +269,7 @@ function readNestedArray(
   let current = value
 
   for (const key of path) {
-    if (!isRecord(current)) {
+    if (!isObject(current)) {
       return []
     }
 
@@ -317,8 +318,4 @@ function readBoolean(value: unknown, fallback: boolean) {
   }
 
   return fallback
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
 }

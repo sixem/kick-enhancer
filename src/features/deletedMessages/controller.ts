@@ -1,10 +1,13 @@
+import { isRecord } from '../../validation.ts'
+import {
+  CHATROOM_SELECTOR,
+  MESSAGES_SELECTOR,
+} from '../../dom/kickSelectors.ts'
 import { readPageValue } from '../../extension/bridge.ts'
 import { type Dispose } from '../../lifecycle.ts'
 import { type KickChatEvent } from '../chatStatistics/types.ts'
 import { isVisibleLiveChat } from '../shared/liveChat.ts'
 
-const CHATROOM_SELECTOR = '#channel-chatroom'
-const MESSAGES_SELECTOR = '#chatroom-messages'
 const ROW_SELECTOR = '[data-index]'
 const REACT_PROPS_PREFIX = '__reactProps$'
 const RESTORED_CLASS = 'ke-restored-deleted-message'
@@ -473,8 +476,4 @@ function removeRestoredMessages(root: ParentNode | null) {
   for (const element of root?.querySelectorAll(`.${RESTORED_CLASS}`) ?? []) {
     element.remove()
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

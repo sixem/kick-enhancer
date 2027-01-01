@@ -11,11 +11,18 @@
 - Remember the sidebar state, hide recommendations and filter gambling streams from followed channels.
 - Hide the autoplaying homepage carousel and chat leaderboard.
 - Switch to **Classic KICK** or disable background gradients in the modern layout.
+- Get desktop alerts for selected channels while a KICK tab is open. Enable **Live notifications** under **Streams / Clips**, then use the bell beside a channel name.
+- Resume unfinished VODs and show watch progress on replay thumbnails.
+- Highlight keywords and mentions or mute matching chat messages.
 - Adjust chat fonts, spacing and dividers. Optionally keep deleted messages visible.
 - Track message rate, active chatters and chat latency.
 - Download watermark-free clips and full or partial public VODs as MP4 files.
 
 ## Downloads
+
+Set up to three simultaneous downloads per tab, reorder queued videos and automatically retry interrupted clips. Only one VOD runs at a time.
+
+The download button shows progress in the top bar and the percentage on hover or keyboard focus.
 
 **Clips** — Use the download icon on a card or **K+** in the clip popup. On standalone clip pages, **K+** sits beside **Follow**.
 

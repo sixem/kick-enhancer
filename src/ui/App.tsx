@@ -1,5 +1,5 @@
 import { render } from 'preact'
-import { useState } from 'preact/hooks'
+import { useId, useState } from 'preact/hooks'
 
 import { observePage } from '../dom/observePage'
 
@@ -8,7 +8,7 @@ import {
   openDownloadCenter,
   useDownloadActivity,
 } from '../features/clipDownloads'
-import { type Dispose } from '../lifecycle'
+import { singleInstance } from '../lifecycle'
 import { DownloadIcon, LoadingSpinnerIcon } from '../icons'
 import { SettingsModal } from '../settings/SettingsModal'
 import { useSettings } from '../settings/useSettings'
@@ -16,44 +16,70 @@ import { installSharedUiStyles } from '../styles/sharedUi'
 import styles from './app.scss?inline'
 import { findTopNavActions } from './topNavAnchor'
 
+function DownloadActivityButton({ enabled }: { enabled: boolean }) {
+  const tooltipId = `ke-transfer-${useId()}`
+  const { activeCount, queuedCount, progress, attention, error, visible } =
+    useDownloadActivity()
+  if (!visible && !enabled) return null
+  const count = activeCount + queuedCount
+
+  return (
+    <button
+      aria-describedby={progress ? tooltipId : undefined}
+      aria-label={
+        attention
+          ? 'Open Download Manager, download needs attention'
+          : 'Open Download Manager'
+      }
+      class={`kick-enhancer-button kick-enhancer-download-button${
+        error ? ' is-error' : ''
+      }${attention ? ' needs-attention' : ''}`}
+      data-kick-enhancer="download-activity"
+      onClick={() => openDownloadCenter()}
+      type="button"
+    >
+      {activeCount > 0 && !progress?.paused ? (
+        <LoadingSpinnerIcon class="ke-icon kick-enhancer-button__icon ke-icon--spinner" />
+      ) : (
+        <DownloadIcon class="ke-icon kick-enhancer-button__icon" />
+      )}
+      {count > 0 && (
+        <span
+          aria-label={`${count} active or queued downloads`}
+          className="kick-enhancer-download-button__badge"
+        >
+          {count > 9 ? '9+' : count}
+        </span>
+      )}
+      {progress && (
+        <>
+          <span
+            className="kick-enhancer-download-button__track"
+            aria-hidden="true"
+          >
+            <span style={{ transform: `scaleX(${progress.percent / 100})` }} />
+          </span>
+          <span
+            role="tooltip"
+            id={tooltipId}
+            className="kick-enhancer-download-button__tooltip"
+          >
+            {progress.paused ? 'Paused · ' : ''}
+            {progress.percent}%
+          </span>
+        </>
+      )}
+    </button>
+  )
+}
+
 export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const downloadActivity = useDownloadActivity()
   const settings = useSettings()
-  const downloadCount =
-    downloadActivity.activeCount + downloadActivity.queuedCount
 
   return (
     <>
-      {downloadActivity.visible || settings.ui.showClipDownloadButtons ? (
-        <button
-          aria-label={
-            downloadActivity.attention
-              ? 'Open Download Manager, download needs attention'
-              : 'Open Download Manager'
-          }
-          class={`kick-enhancer-button kick-enhancer-download-button${
-            downloadActivity.error ? ' is-error' : ''
-          }${downloadActivity.attention ? ' needs-attention' : ''}`}
-          data-kick-enhancer="download-activity"
-          onClick={() => openDownloadCenter()}
-          type="button"
-        >
-          {downloadActivity.activeCount > 0 ? (
-            <LoadingSpinnerIcon class="ke-icon kick-enhancer-button__icon ke-icon--spinner" />
-          ) : (
-            <DownloadIcon class="ke-icon kick-enhancer-button__icon" />
-          )}
-          {downloadCount > 0 ? (
-            <span
-              aria-label={`${downloadCount} active or queued downloads`}
-              className="kick-enhancer-download-button__badge"
-            >
-              {downloadCount > 9 ? '9+' : downloadCount}
-            </span>
-          ) : null}
-        </button>
-      ) : null}
+      <DownloadActivityButton enabled={settings.ui.showClipDownloadButtons} />
       <button
         aria-label="Open KICK Enhancer settings"
         class="kick-enhancer-button"
@@ -80,7 +106,6 @@ export function App() {
 const HOST_ID = 'kick-enhancer-top-nav'
 const STYLE_ID = 'kick-enhancer-styles'
 let mountedHost: HTMLElement | null = null
-let stopActiveFeature: Dispose | undefined
 
 function installStyles() {
   installSharedUiStyles()
@@ -122,8 +147,7 @@ function mountButton(actions: HTMLElement | null) {
   render(<App />, host)
 }
 
-export function startTopNavButton(): Dispose {
-  stopActiveFeature?.()
+export const startTopNavButton = singleInstance(() => {
   installStyles()
   let waitingForActions = false
   function reconcile() {
@@ -168,11 +192,7 @@ export function startTopNavButton(): Dispose {
     },
   )
 
-  const stop = () => {
-    if (stopped) {
-      return
-    }
-
+  return () => {
     stopped = true
     window.removeEventListener('resize', scheduleMount)
     window.removeEventListener('load', scheduleMount)
@@ -188,12 +208,5 @@ export function startTopNavButton(): Dispose {
 
     mountedHost = null
     document.getElementById(STYLE_ID)?.remove()
-
-    if (stopActiveFeature === stop) {
-      stopActiveFeature = undefined
-    }
   }
-
-  stopActiveFeature = stop
-  return stop
-}
+})

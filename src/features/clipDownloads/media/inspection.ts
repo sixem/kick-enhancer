@@ -44,6 +44,7 @@ export async function inspectClip(
 
   const apiUrl = `https://web.kick.com/api/v1/clips/${encodeURIComponent(clipId)}`
   const response = await fetchImplementation(apiUrl, {
+    cache: 'no-store',
     credentials: 'omit',
     headers: {
       Accept: 'application/json',

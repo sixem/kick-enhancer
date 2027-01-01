@@ -10,6 +10,7 @@ import {
   type DownloadManagerDependencies,
 } from './downloadManagerCore'
 
+export { getDownloadProgress } from './downloadManagerCore'
 export type {
   DownloadActivitySummary,
   DownloadJobSnapshot,

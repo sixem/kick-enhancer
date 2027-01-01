@@ -15,12 +15,13 @@ export type ViewerJsonRequestResult =
 export async function requestViewerJson(
   url: URL,
   signal: AbortSignal,
+  credentials: RequestCredentials = 'include',
 ): Promise<ViewerJsonRequestResult> {
   const startedAt = performance.now()
 
   try {
     const response = await fetch(url, {
-      credentials: 'include',
+      credentials,
       headers: {
         Accept: 'application/json',
         'x-app-platform': 'web',

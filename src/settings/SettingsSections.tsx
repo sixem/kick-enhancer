@@ -1,7 +1,16 @@
+import { AlertSettings } from '../features/liveAlerts/AlertSettings'
 import { useMemo } from 'preact/hooks'
 
-import { Button, SelectBox, Toggle, TrackBar } from '../components/forms'
 import {
+  Button,
+  SelectBox,
+  TextField,
+  Toggle,
+  TrackBar,
+} from '../components/forms'
+import {
+  updateUiSetting,
+  updateChatSetting,
   resetChatAppearance,
   setChatFontFamily,
   setChatFontSize,
@@ -16,6 +25,7 @@ import {
   setHideGamblingStreams,
   setHideHomepageCarousel,
   setHideRecommendedChannels,
+  setReduceBackgroundActivity,
   setRememberSidebarState,
   setShowClipDownloadButtons,
   setShowHiddenViewerCounts,
@@ -67,6 +77,28 @@ export function StreamAndClipSettingsSection({
         onCheckedChange={(visible) => {
           void setShowClipDownloadButtons(visible)
         }}
+      />
+      <AlertSettings settings={settings} />
+      <Toggle
+        label="Resume VODs"
+        description="Remember up to 200 replays for 90 days. Turning this off clears history."
+        checked={settings.resumeVods}
+        onCheckedChange={(v) => void updateUiSetting('resumeVods', v)}
+      />
+      <TrackBar
+        label="Simultaneous downloads"
+        description="Per tab. One VOD at a time."
+        min={1}
+        max={3}
+        step={1}
+        value={settings.clipLimit}
+        onValueChange={(v) => void updateUiSetting('clipLimit', v)}
+      />
+      <Toggle
+        label="Retry interrupted clips"
+        description="Up to two retries with fresh links."
+        checked={settings.retryClips}
+        onCheckedChange={(v) => void updateUiSetting('retryClips', v)}
       />
     </div>
   )
@@ -130,6 +162,61 @@ export function ChatSettingsSection({
         value={settings.deletedMessageCacheSize}
       />
       <hr className="ke-settings__divider" />
+      <details>
+        <summary style={{ cursor: 'pointer' }}>
+          Highlights and muted words
+        </summary>
+        <div className="ke-settings">
+          <TextField
+            label="Highlight words"
+            placeholder="Separate with commas"
+            maxLength={512}
+            value={settings.highlightWords}
+            onValueChange={(v) => void updateChatSetting('highlightWords', v)}
+          />
+          <TextField
+            label="Highlight color"
+            type="color"
+            value={settings.highlightColor}
+            onValueChange={(v) => void updateChatSetting('highlightColor', v)}
+          />
+          <TextField
+            label="Highlight mentions of"
+            placeholder="@username"
+            maxLength={64}
+            value={settings.mentionName}
+            onValueChange={(v) => void updateChatSetting('mentionName', v)}
+          />
+          <TextField
+            label="Mention color"
+            type="color"
+            value={settings.mentionColor}
+            onValueChange={(v) => void updateChatSetting('mentionColor', v)}
+          />
+          <TextField
+            label="Mute words"
+            placeholder="Separate with commas"
+            maxLength={512}
+            value={settings.muteWords}
+            onValueChange={(v) => void updateChatSetting('muteWords', v)}
+          />
+          <Toggle
+            label="Match case"
+            checked={settings.matchCase}
+            onCheckedChange={(v) => void updateChatSetting('matchCase', v)}
+          />
+          <Toggle
+            label="Whole words only"
+            checked={settings.wholeWords}
+            onCheckedChange={(v) => void updateChatSetting('wholeWords', v)}
+          />
+          <Toggle
+            label="Include usernames"
+            checked={settings.matchAuthors}
+            onCheckedChange={(v) => void updateChatSetting('matchAuthors', v)}
+          />
+        </div>
+      </details>
       <SelectBox
         label="Chat font"
         onValueChange={(value) => {
@@ -270,6 +357,14 @@ export function VisibilitySettingsSection({
         label="Hide recommended channels"
         onCheckedChange={(hidden) => {
           void setHideRecommendedChannels(hidden)
+        }}
+      />
+      <Toggle
+        checked={settings.reduceBackgroundActivity}
+        label="Reduce background activity"
+        description="Pause visual updates in hidden tabs. Playback and downloads continue."
+        onCheckedChange={(enabled) => {
+          void setReduceBackgroundActivity(enabled)
         }}
       />
       <Toggle

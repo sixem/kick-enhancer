@@ -271,3 +271,17 @@ test('uses the narrow live chat toolbar without replacing any native controls', 
   document.querySelector('[data-testid="chat-input"]').remove()
   assert.equal(findChatStatisticsAnchors(document), null)
 })
+
+test('recognizes an editable chat footer without treating other textboxes as live chat', (t) => {
+  const w = new Window()
+  t.after(() => w.close())
+  const doc = w.document
+  doc.body.innerHTML = `<div id="channel-chatroom">
+    <div data-header="true"><h2>Chat</h2></div>
+    <div id="chatroom-messages"></div>
+    <div><div role="textbox" contenteditable="true"></div></div>
+  </div>`
+  assert.equal(findChatStatisticsAnchors(doc), null)
+  doc.querySelector('[role="textbox"]').parentElement.id = 'chatroom-footer'
+  assert.equal(findChatStatisticsAnchors(doc)?.title?.textContent, 'Chat')
+})

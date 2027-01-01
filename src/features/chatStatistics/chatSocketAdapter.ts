@@ -1,3 +1,4 @@
+import { isRecord } from '../../validation.ts'
 import { decodePusherEvent } from './pusherAdapter.ts'
 import { CentrifugoRttTracker } from './centrifugoRttTracker.ts'
 import { type ChatSocketEvent, type WebSocketTapEvent } from './types.ts'
@@ -170,10 +171,6 @@ function parseRecord(value: string): Record<string, unknown> | null {
   } catch {
     return null
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isChatChannel(value: unknown): value is string {

@@ -1,9 +1,9 @@
+import { PLAYER_SELECTOR as PLAYER } from '../dom/kickSelectors.ts'
 import {
   parseQuality,
   type PlayerSettings,
 } from '../settings/settingsFormat.ts'
 
-const PLAYER = '#injected-channel-player'
 const THEATER = 'button[data-testid="video-player-theatre-mode"]'
 const VOLUME = '[role="slider"][aria-label="Volume"]'
 const SPEED = 'button[aria-label="Playback speed"]'
@@ -11,9 +11,22 @@ const SETTINGS = 'button[aria-label="Settings"][aria-haspopup="menu"]'
 const RADIO = '[role="menuitemradio"]'
 
 export function mainVideo(doc: Document) {
-  return doc.querySelector<HTMLVideoElement>(
-    'main #injected-channel-player video#video-player',
-  )
+  // KICK can keep a previous route mounted but hidden.
+  const videos = doc.querySelectorAll<HTMLVideoElement>(`main ${PLAYER} video`)
+  let fallback: HTMLVideoElement | null = null
+  let ambiguous = false
+  for (const video of videos) {
+    if (
+      video.closest(
+        '[hidden], [style*="display: none"], [style*="display:none"]',
+      )
+    )
+      continue
+    if (video.id === 'video-player') return video
+    if (fallback) ambiguous = true
+    fallback = video
+  }
+  return ambiguous ? null : fallback
 }
 
 function available(item: Element) {
@@ -153,8 +166,7 @@ export function startPlayerMemory(
     }
   })
   const style = doc.createElement('style')
-  style.textContent =
-    '#injected-channel-player[data-ke-restoring-player] [role="menu"]{opacity:0!important;pointer-events:none!important}'
+  style.textContent = `${PLAYER}[data-ke-restoring-player] [role="menu"]{opacity:0!important;pointer-events:none!important}`
   doc.documentElement.append(style)
 
   function bind() {

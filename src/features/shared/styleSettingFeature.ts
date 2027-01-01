@@ -1,4 +1,4 @@
-import { type Dispose } from '../../lifecycle'
+import { singleInstance } from '../../lifecycle'
 import { observeSetting, type SettingsSelector } from '../../settings/settings'
 import { applyStyleToggle } from './styleToggle'
 
@@ -13,30 +13,13 @@ export function createStyleSettingFeature({
   selectEnabled,
   styles,
 }: StyleSettingFeatureOptions) {
-  let stopActiveFeature: Dispose | undefined
-
-  return function startStyleSettingFeature(): Dispose {
-    stopActiveFeature?.()
-
-    let stopped = false
+  return singleInstance(() => {
     const stopObserving = observeSetting(selectEnabled, (enabled) =>
       applyStyleToggle(id, styles, enabled),
     )
-    const stop = () => {
-      if (stopped) {
-        return
-      }
-
-      stopped = true
+    return () => {
       stopObserving()
       applyStyleToggle(id, styles, false)
-
-      if (stopActiveFeature === stop) {
-        stopActiveFeature = undefined
-      }
     }
-
-    stopActiveFeature = stop
-    return stop
-  }
+  })
 }

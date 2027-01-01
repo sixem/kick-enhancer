@@ -1,3 +1,4 @@
+import { delay } from '../delay.ts'
 import { ClipDownloadError } from '../errors.ts'
 import { getVodFromHref, parseVodTime } from '../vodPage.ts'
 import type {
@@ -43,21 +44,6 @@ function readMeta(html: string, property: string) {
       .replaceAll('&gt;', '>')
       .replaceAll('&amp;', '&')
   }
-}
-
-function delay(ms: number, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    signal.throwIfAborted()
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', cancel)
-      resolve()
-    }, ms)
-    function cancel() {
-      clearTimeout(timer)
-      reject(new DOMException('Cancelled', 'AbortError'))
-    }
-    signal.addEventListener('abort', cancel, { once: true })
-  })
 }
 
 // Retry only before handing a complete segment to the worker. Retrying a

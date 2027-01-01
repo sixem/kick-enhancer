@@ -18,6 +18,7 @@ html[data-ke-classic] {
   body,
   header.fixed:has([data-testid='kicks-top-nav'], [data-testid='login']),
   #sidebar-wrapper,
+  #channel-content [data-tab-row],
   #channel-chatroom {
     background-color: #000;
   }
@@ -82,6 +83,22 @@ html[data-ke-classic] {
 
       > div:has(> button[aria-expanded][aria-label]) {
         width: 100%;
+      }
+    }
+  }
+
+  // Resizing Upcoming Streams makes KICK remeasure every timeline. Keep the
+  // desktop sidebar footprint stable and center the compact controls inside it.
+  @media (width >= 80rem) {
+    // KICK keeps inactive pages mounted after navigation.
+    body:has(main .touch-pan-y.touch-pinch-zoom:not([style*='display: none'] *))
+      #sidebar-wrapper {
+      width: 260px;
+      padding-inline: calc((260px - var(--sidebar-expanded-width)) / 2);
+
+      &[data-collapsed] {
+        width: 88px;
+        padding-inline: calc((88px - var(--sidebar-collapsed-width)) / 2);
       }
     }
   }

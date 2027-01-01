@@ -1,10 +1,11 @@
+import { isPagePaused, whilePageActive } from '../../dom/pageActivity'
 import { unsafeWindow } from '$'
 
 import { observePage } from '../../dom/observePage'
 import { onDocumentElementReady } from '../../dom/onDocumentElementReady'
-import { type Dispose } from '../../lifecycle'
+import { singleInstance, type Dispose } from '../../lifecycle'
 import { createLogger } from '../../logging/logger'
-import { getSettings, subscribeSettings } from '../../settings/settings'
+import { getSettings, observeSection } from '../../settings/settings'
 import { applyStyleToggle } from '../shared/styleToggle'
 import { ViewerCountAcquisition } from './acquisition/acquisition'
 import { readCapturedKickApiMessage } from '../../integrations/kick/apiCapture'
@@ -29,6 +30,17 @@ const UPTIME_REFRESH_INTERVAL_MS = 60 * 1000
 
 const log = createLogger('viewer-counts')
 const store = new ViewerCountStore()
+export function recentStreamId(slug: string, now: number) {
+  const stream = store.get(slug, now)
+  if (
+    stream &&
+    stream.capturedAt <= now &&
+    now - stream.capturedAt < 45_000 &&
+    stream.source !== 'current-viewers'
+  )
+    return stream.livestreamId
+}
+
 const acquisition = new ViewerCountAcquisition({
   onData: () => scheduleRender('network'),
   store,
@@ -51,8 +63,6 @@ let renderTimer: number | undefined
 let sidebarHoverTarget: SidebarHoverTarget | undefined
 let desktopLayout: MediaQueryList | undefined
 let streamUptimeEnabled = false
-let stopActiveFeature: Dispose | undefined
-let stopWatchingSettings: Dispose | undefined
 let uptimeRefreshTimer: number | undefined
 
 export function initializeViewerCountCapture() {
@@ -65,42 +75,26 @@ export function initializeViewerCountCapture() {
   installViewerCountCaptureBridge()
 }
 
-export function startViewerEnhancements(): Dispose {
-  stopActiveFeature?.()
-  const settings = getSettings()
-  setFeaturesEnabled(
-    settings.ui.showHiddenViewerCounts,
-    settings.ui.showStreamUptime,
+export const startViewerEnhancements = singleInstance(() => {
+  const stopWatchingSettings = observeSection(
+    'ui',
+    [
+      'showHiddenViewerCounts',
+      'showStreamUptime',
+      'hideFollowingRecommendations',
+      'hideGamblingStreams',
+      'hideRecommendedChannels',
+    ],
+    (ui) => setFeaturesEnabled(ui.showHiddenViewerCounts, ui.showStreamUptime),
   )
-
-  stopWatchingSettings = subscribeSettings((settings) => {
-    setFeaturesEnabled(
-      settings.ui.showHiddenViewerCounts,
-      settings.ui.showStreamUptime,
-    )
-  })
-  let stopped = false
-  const stop = () => {
-    if (stopped) {
-      return
-    }
-
-    stopped = true
-    stopWatchingSettings?.()
-    stopWatchingSettings = undefined
+  return () => {
+    stopWatchingSettings()
     featureEnabled = false
     streamUptimeEnabled = false
     cancelFeatureActivation()
     deactivateFeatureDom()
-
-    if (stopActiveFeature === stop) {
-      stopActiveFeature = undefined
-    }
   }
-
-  stopActiveFeature = stop
-  return stop
-}
+})
 
 function setFeaturesEnabled(
   showHiddenViewerCounts: boolean,
@@ -163,7 +157,19 @@ function activateFeatureDom() {
   lastUrl = window.location.href
   applyStyleToggle(STYLE_ID, styles, true)
   acquisition.start()
-  installDomObserver()
+  stopDomObserver = whilePageActive(() => {
+    handleRouteChange()
+    const disconnect = installDomObserver()
+    syncUptimeRefreshTimer()
+    scheduleRender('visible', 0)
+    return () => {
+      disconnect()
+      cancelRender()
+      clearUptimeRefreshTimer()
+      acquisition.pauseDetails()
+      sidebarHoverTarget = undefined
+    }
+  })
   installRouteObserver()
   desktopLayout = window.matchMedia('(min-width: 64rem)')
   desktopLayout.addEventListener('change', handleLayoutChange)
@@ -171,8 +177,6 @@ function activateFeatureDom() {
   document.addEventListener('pointerout', handleSidebarHoverEnd, true)
   document.addEventListener('focusin', handleSidebarHover, true)
   document.addEventListener('focusout', handleSidebarHoverEnd, true)
-  syncUptimeRefreshTimer()
-  scheduleRender('enabled', 0)
   log.info('Enabled')
 }
 
@@ -196,22 +200,21 @@ function deactivateFeatureDom() {
   document.removeEventListener('focusin', handleSidebarHover, true)
   document.removeEventListener('focusout', handleSidebarHoverEnd, true)
 
-  if (renderTimer !== undefined) {
-    window.clearTimeout(renderTimer)
-    renderTimer = undefined
-    renderDeadline = Number.POSITIVE_INFINITY
-    renderReason = ''
-  }
-
-  clearUptimeRefreshTimer()
-
   sidebarHoverTarget = undefined
   cleanupViewerCountDom()
   applyStyleToggle(STYLE_ID, styles, false)
 }
 
+function cancelRender() {
+  if (renderTimer === undefined) return
+  window.clearTimeout(renderTimer)
+  renderTimer = undefined
+  renderDeadline = Number.POSITIVE_INFINITY
+  renderReason = ''
+}
+
 function syncUptimeRefreshTimer() {
-  if (!domFeatureActive || !streamUptimeEnabled) {
+  if (isPagePaused() || !domFeatureActive || !streamUptimeEnabled) {
     clearUptimeRefreshTimer()
     return
   }
@@ -299,11 +302,7 @@ function handleCaptureMessage(event: MessageEvent<unknown>) {
 }
 
 function installDomObserver() {
-  if (stopDomObserver || !document.documentElement) {
-    return
-  }
-
-  stopDomObserver = observePage(
+  return observePage(
     document.documentElement,
     {
       attributeFilter: ['data-sidebar', 'data-testid', 'data-variant', 'href'],
@@ -325,7 +324,7 @@ function installDomObserver() {
 }
 
 function scheduleRender(reason: string, delay = RENDER_DELAY_MS) {
-  if (!featureEnabled || !domFeatureActive) {
+  if (isPagePaused() || !featureEnabled || !domFeatureActive) {
     return
   }
 

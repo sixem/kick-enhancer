@@ -7,6 +7,7 @@ export function applyStyleToggle(id: string, styles: string, enabled: boolean) {
   }
 
   if (existingStyle) {
+    if (existingStyle.textContent !== styles) existingStyle.textContent = styles
     return
   }
 

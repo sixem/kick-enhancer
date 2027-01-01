@@ -3,7 +3,7 @@ import {
   observeSetting,
   updateSettings,
 } from '../settings/settings'
-import { type Dispose } from '../lifecycle'
+import { singleInstance, type Dispose } from '../lifecycle'
 import { createLogger } from '../logging/logger'
 import {
   findSidebarLayout,
@@ -13,7 +13,6 @@ import {
 import { watchSidebarPreference } from './sidebarMemory'
 
 const log = createLogger('sidebar')
-let stopActiveFeature: Dispose | undefined
 
 function rememberCollapsedState(collapsed: boolean) {
   log.info('State saved', {
@@ -46,8 +45,7 @@ export function setRememberSidebarState(enabled: boolean) {
   }))
 }
 
-export function startSidebarStateMemory(): Dispose {
-  stopActiveFeature?.()
+export const startSidebarStateMemory = singleInstance(() => {
   let stopWatching: Dispose | undefined
   const unsubscribe = observeSetting(
     (settings) => settings.ui.rememberSidebarState,
@@ -61,12 +59,8 @@ export function startSidebarStateMemory(): Dispose {
         : undefined
     },
   )
-  const stop = () => {
-    if (stopActiveFeature !== stop) return
+  return () => {
     unsubscribe()
     stopWatching?.()
-    stopActiveFeature = undefined
   }
-  stopActiveFeature = stop
-  return stop
-}
+})

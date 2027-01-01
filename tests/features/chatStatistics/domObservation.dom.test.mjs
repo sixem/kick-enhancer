@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Window } from 'happy-dom'
 
-import { observeChatStatisticsDom } from '../../../src/features/chatStatistics/domObservation.ts'
+import { observeChatDom } from '../../../src/features/shared/observeChat.ts'
 
 test('ignores active chat and unrelated styles while observing header and ancestor changes', async () => {
   const browser = new Window()
@@ -10,7 +10,7 @@ test('ignores active chat and unrelated styles while observing header and ancest
   doc.body.innerHTML = `<aside></aside><main>${chatroomMarkup()}</main>`
   let deliveries = 0
   const records = []
-  const stop = observeChatStatisticsDom(
+  const stop = observeChatDom(
     (batch) => records.push(...batch),
     doc,
     (callback) =>
@@ -42,7 +42,7 @@ test('discovers replacement chatrooms and follows visibility changes on new ance
   const browser = new Window()
   const doc = browser.document
   const records = []
-  const stop = observeChatStatisticsDom(
+  const stop = observeChatDom(
     (batch) => records.push(...batch),
     doc,
     (callback) => new browser.MutationObserver(callback),
@@ -83,7 +83,7 @@ test('detects chatroom ID assignment and removal', async () => {
   const doc = browser.document
   doc.body.innerHTML = '<section><header></header></section>'
   const records = []
-  const stop = observeChatStatisticsDom(
+  const stop = observeChatDom(
     (batch) => records.push(...batch),
     doc,
     (callback) => new browser.MutationObserver(callback),
@@ -109,3 +109,34 @@ test('detects chatroom ID assignment and removal', async () => {
 function chatroomMarkup() {
   return '<div id="channel-chatroom"><header></header><div id="chatroom-messages"></div><footer data-testid="chat-input"></footer></div>'
 }
+
+test('chat features share observers until the last subscriber leaves', async () => {
+  const browser = new Window()
+  const doc = browser.document
+  doc.body.innerHTML = chatroomMarkup()
+  let observers = 0
+  const create = (callback) => {
+    observers++
+    return new browser.MutationObserver(callback)
+  }
+  const calls = []
+  const first = observeChatDom(() => calls.push(1), doc, create)
+  const initial = observers
+  const second = observeChatDom(() => calls.push(2), doc, create)
+  assert.ok(initial > 0)
+  assert.equal(observers, initial)
+  async function change() {
+    doc.querySelector('header').append('title')
+    await browser.happyDOM.waitUntilComplete()
+  }
+  await change()
+  assert.deepEqual(calls, [1, 2])
+  first()
+  first()
+  await change()
+  assert.deepEqual(calls, [1, 2, 2])
+  second()
+  await change()
+  assert.deepEqual(calls, [1, 2, 2])
+  await browser.happyDOM.close()
+})

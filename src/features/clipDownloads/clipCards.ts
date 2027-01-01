@@ -1,5 +1,5 @@
-export const CLIP_CARD_SELECTOR =
-  '[data-testid="clips-card"], [data-testid="livestream-results-card"]'
+import { STREAM_CARD_SELECTOR } from '../../dom/kickSelectors.ts'
+export const CLIP_CARD_SELECTOR = `[data-testid="clips-card"], ${STREAM_CARD_SELECTOR}`
 export const CLIP_MODAL_BUTTON_SELECTOR = 'button[aria-label="Open clip modal"]'
 export const CLIP_PERMALINK_SELECTOR = 'a[href*="/clips/clip_"]'
 

@@ -1,3 +1,5 @@
+import { isRecord } from '../../../validation.ts'
+import { CHATROOM_SELECTOR, MESSAGES_ID } from '../../../dom/kickSelectors.ts'
 import { readPageValue } from '../../../extension/bridge.ts'
 import { observeOutsideSubtrees } from '../../../dom/observeOutsideSubtrees.ts'
 import { type Dispose } from '../../../lifecycle.ts'
@@ -75,14 +77,10 @@ export function readPopupClipId(popup: HTMLElement) {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
 function findToolbar(popup: HTMLElement) {
   // With chat collapsed the separate Chat / Close controls sit over the video.
   const chat = popup.querySelector<HTMLElement>(
-    'div.absolute > button[data-variant="transparent"]:first-of-type:not(#channel-chatroom *)',
+    `div.absolute > button[data-variant="transparent"]:first-of-type:not(${CHATROOM_SELECTOR} *)`,
   )
   if (chat && !chat.parentElement?.classList.contains('invisible')) {
     return { anchor: chat, overlay: true }
@@ -171,7 +169,7 @@ export function createPopupAction(
     update()
     stopObserver = observeOutsideSubtrees(
       next,
-      ['chatroom-messages'],
+      [MESSAGES_ID],
       {
         childList: true,
         attributes: true,

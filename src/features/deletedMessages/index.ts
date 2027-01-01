@@ -1,6 +1,6 @@
 import { unsafeWindow } from '$'
 
-import { type Dispose } from '../../lifecycle'
+import { singleInstance } from '../../lifecycle'
 import { observeSetting } from '../../settings/settings'
 import { getChatStatisticsRuntime } from '../chatStatistics/runtime.ts'
 import { applyStyleToggle } from '../shared/styleToggle.ts'
@@ -9,11 +9,7 @@ import styles from './deletedMessages.scss?inline'
 
 const STYLE_ID = 'kick-enhancer-deleted-messages-styles'
 
-let stopActiveFeature: Dispose | undefined
-
-export function startDeletedMessages(): Dispose {
-  stopActiveFeature?.()
-
+export const startDeletedMessages = singleInstance(() => {
   const controller = new DeletedMessagesController(
     getChatStatisticsRuntime(),
     unsafeWindow.document,
@@ -32,23 +28,10 @@ export function startDeletedMessages(): Dispose {
       applyStyleToggle(STYLE_ID, styles, enabled)
     },
   )
-  let stopped = false
-  const stop = () => {
-    if (stopped) {
-      return
-    }
-
-    stopped = true
+  return () => {
     stopEnabled()
     stopCapacity()
     controller.dispose()
     applyStyleToggle(STYLE_ID, styles, false)
-
-    if (stopActiveFeature === stop) {
-      stopActiveFeature = undefined
-    }
   }
-
-  stopActiveFeature = stop
-  return stop
-}
+})

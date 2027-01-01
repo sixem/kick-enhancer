@@ -1,11 +1,17 @@
+import { MESSAGES_SELECTOR as CHATROOM_MESSAGES_SELECTOR } from '../../dom/kickSelectors.ts'
+import { whilePageActive } from '../../dom/pageActivity'
 import { unsafeWindow } from '$'
 import { render } from 'preact'
 
 import { observePage } from '../../dom/observePage'
 import { onDocumentElementReady } from '../../dom/onDocumentElementReady'
-import { type Dispose } from '../../lifecycle'
+import { singleInstance, type Dispose } from '../../lifecycle'
 import { createLogger } from '../../logging/logger'
-import { getSettings, observeSetting } from '../../settings/settings'
+import {
+  getSettings,
+  observeSection,
+  observeSetting,
+} from '../../settings/settings'
 import { installSharedUiStyles } from '../../styles/sharedUi'
 import {
   CLIP_CARD_SELECTOR,
@@ -40,10 +46,8 @@ const HOST_SELECTOR = '[data-ke-clip-download-host]'
 const FOLLOW_SELECTOR = '[data-testid="follow-button"]'
 const DIRECT_ACTION_ANCHOR_SELECTOR = `${FOLLOW_SELECTOR}, main [data-testid="livestream-title"]`
 const DIRECT_HOST_SELECTOR = '[data-ke-direct-clip-download-host]'
-const CHATROOM_MESSAGES_SELECTOR = '#chatroom-messages'
 
 const log = createLogger('clip-downloads')
-let stopActiveIntegration: Dispose | undefined
 
 export function openDownloadCenter() {
   mountDownloadCenter()
@@ -90,11 +94,17 @@ function mountDownloadCenter() {
   render(<DownloadCenter />, host)
 }
 
-export function startClipDownloadActions(
+export const startClipDownloadActions = singleInstance(mountClipDownloadActions)
+
+function mountClipDownloadActions(
   onSelectClip: ClipSelectionHandler = defaultSelectClip,
 ): Dispose {
-  stopActiveIntegration?.()
-
+  const stopQueueSettings = observeSection(
+    'ui',
+    ['clipLimit', 'retryClips'],
+    ({ clipLimit, retryClips }) =>
+      downloadManager.configure(clipLimit, retryClips),
+  )
   const stopExitWarning = watchDownloadExit(downloadManager)
   let stopActionObserver: Dispose | undefined
   let actionsVisible = getSettings().ui.showClipDownloadButtons
@@ -416,18 +426,24 @@ export function startClipDownloadActions(
       return
     }
 
-    lastUrl = window.location.href
-    reconcileExistingActions()
-    breakpoint.addEventListener('change', reconcileDirectClipAction)
-    stopActionObserver = observePage(
-      document.documentElement,
-      { attributeFilter: ['href', 'src'] },
-      handleMutations,
-    )
+    stopActionObserver = whilePageActive(() => {
+      lastUrl = window.location.href
+      reconciler.removeDisconnected()
+      reconcileExistingActions()
+      breakpoint.addEventListener('change', reconcileDirectClipAction)
+      const disconnect = observePage(
+        document.documentElement,
+        { attributeFilter: ['href', 'src'] },
+        handleMutations,
+      )
+      return () => {
+        breakpoint.removeEventListener('change', reconcileDirectClipAction)
+        disconnect()
+      }
+    })
   }
 
   function disconnectActionObserver() {
-    breakpoint.removeEventListener('change', reconcileDirectClipAction)
     stopActionObserver?.()
     stopActionObserver = undefined
     reconciler.teardown()
@@ -464,12 +480,9 @@ export function startClipDownloadActions(
     },
   )
 
-  const stop = () => {
-    if (stopped) {
-      return
-    }
-
+  return () => {
     stopped = true
+    stopQueueSettings()
     stopExitWarning()
     stopWaitingForDocument()
     disconnectActionObserver()
@@ -483,14 +496,7 @@ export function startClipDownloadActions(
     }
 
     document.getElementById(STYLE_ID)?.remove()
-
-    if (stopActiveIntegration === stop) {
-      stopActiveIntegration = undefined
-    }
   }
-
-  stopActiveIntegration = stop
-  return stop
 }
 
 function nodeTouchesSelector(node: Node, selector: string) {
